@@ -1,7 +1,5 @@
 # Configuration
 
-Part of the Timestamps documentation. Start at the [README](../README.md).
-
 Nothing needs configuring. The defaults work, and the plugin tells you where to
 change them on first run.
 
@@ -10,7 +8,7 @@ every setting with its value, and for the marked one what it does, what it
 accepts and its default. `e` flips a switch or moves a choice to its next
 value, `t` opens a field to type a value, and `d` restores the default. No turn
 of the model is spent, only the line you changed is written, and it takes
-effect on the next message. See [the pane](reports.md#the-pane).
+effect on the next message. See [the pane](panel.md).
 
 <p align="center">
   <img src="../assets/pane-settings.webp" alt="The Settings tab of the pane: every setting with its value, and the marked one's description, accepted values and default" width="760">
@@ -26,6 +24,43 @@ offers a handful of presets, each previewed as the marker it actually produces:
 
 It also takes the request directly, so `/timestamps:configure tokyo`, `/timestamps:configure no
 colour` and `/timestamps:configure 12 hour clock` each land in one step.
+
+## Common changes
+
+In Codex, ask the bundled `settings` skill to change a setting. In either
+client you can also edit `~/.claude/claude-timestamp.conf`. Replace the
+corresponding lines with the ones you want from the examples below.
+
+### Keep the marker short
+
+Show hours and minutes on each reply while keeping seconds in the time
+sent to the agent. The braces keep the space out when the duration is empty.
+
+```ini
+DISPLAY_FORMAT=short
+CONTEXT_FORMAT=24h
+MARKER=%time{ %elapsed}
+```
+
+### Compare projects over a week
+
+Record project directory names and tool timings for future sessions.
+After a few sessions, use [the history report](reports.md#finished-sessions)
+with `--since=7d`. Earlier entries keep the detail they had when recorded.
+
+```ini
+PROJECTS=on
+TOOL_TIMING=on
+```
+
+### Keep the clock and silence timing notes
+
+```ini
+INJECT_CONTEXT=false
+```
+
+This also disables automatic timeout increases. Session history and
+command memory have independent switches, `HISTORY` and `COMMAND_MEMORY`.
 
 ## The marker's layout
 

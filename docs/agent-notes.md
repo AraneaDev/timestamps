@@ -1,6 +1,10 @@
-# What Claude is told
+# Agent notes
 
-Part of the Timestamps documentation. Start at the [README](../README.md).
+Claude Code receives system reminders and Codex receives timing context
+through lifecycle hooks. The examples below show Claude Code. See
+[client support](install.md#client-support) for differences.
+
+## What Claude is told
 
 The marker is drawn on your screen, never enters the transcript and never reaches the model. A few short
 notes do reach it, each as a system reminder, and each only when there is
@@ -20,6 +24,8 @@ has a setting of its own.
 | A session starts an hour or more after the last one in this project, or a conversation is resumed an hour or more after its last activity | `Previous session in this project ended 14h ago (Thu 20:12:05).` or `Resuming this conversation; last activity 14h ago (Thu 20:12:05).` | `RESUME_NOTE` |
 | A conversation is compacted | `Conversation compacted. Session started 09:12:05 (3h04m ago), 41 turns so far, 1h02m of it waiting. Longest turns: 10:37:21 (22m04s), 14:05:10 (15m30s).` | `RESUME_NOTE` |
 
+## The time-awareness skill
+
 The notes state facts and give no instructions. The advice lives in one place,
 a skill the plugin ships, `time-awareness`, which Claude loads when a note
 arrives or when you ask something like "how long has this session been
@@ -36,6 +42,8 @@ appear in your `/` menu; `/timestamps:configure` is still where you change setti
 <sub>A real session, recorded as it happened. Claude loads the skill, runs
 `--session`, and answers with the measured numbers rather than an estimate.</sub>
 
+## Which commands count
+
 The figures about commands are only as good as what is remembered, so the
 memory keeps a call only when one command in it can have taken the time.
 `cd app && npm test | tail -5` is remembered as `npm test`, and
@@ -44,6 +52,8 @@ loop, a multi-line script and `bash -c '...'` are not remembered at all: one
 call has one duration, and putting it on the wrong command would teach Claude
 something false. A run stopped at its limit lasted as long as the limit, not
 as long as the command, so it is counted apart and left out of the usual time.
+
+## Checks after a commit or push
 
 The note about checks is there for the moment Claude is about to say the
 work is verified. A check is a Bash command with a word such as `test`,
@@ -57,6 +67,8 @@ mentioned. Nothing is said when every check passed and nothing changed, and
 nothing at the end of a turn that publishes nothing: `setup.sh --session`
 lists every check for that.
 
+## When a timeout changes
+
 One note reports something the plugin did rather than something it saw. A
 note sent before a call arrives together with the call's result, which is too
 late to say "this will be stopped". So where the memory shows a foreground
@@ -68,6 +80,8 @@ never past Claude Code's own maximum. It is only ever raised. The command is
 not touched, a background call is left alone, and the call is not approved on
 anyone's behalf: one that needed permission still asks. `RAISE_LIMIT=off`
 switches it off.
+
+## When notes arrive
 
 A note can only reach Claude when a hook runs, so the turn-length note waits
 for the next tool result. A single 31-minute command produces one note when

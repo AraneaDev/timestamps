@@ -1,11 +1,10 @@
 # How it works
 
-Part of the Timestamps documentation. Start at the [README](../README.md).
+Claude Code runs seven scripts across nine hook events. The scripts keep
+time locally. Only the [agent notes](agent-notes.md) enter the conversation,
+and `INJECT_CONTEXT=false` switches them off.
 
-Six scripts across eight events, and one skill. Most of it is harness-only and
-costs no model context. The exceptions are the short notes listed under
-[What Claude is told](agent-notes.md), which three of the hooks add and
-`INJECT_CONTEXT=false` switches off.
+## Claude Code hooks
 
 | Hook | Job |
 | --- | --- |
@@ -20,6 +19,8 @@ costs no model context. The exceptions are the short notes listed under
 The skill, `skills/time-awareness/SKILL.md`, is plain instructions that Claude
 loads when a note arrives or a time question comes up. It adds nothing to a
 session until then.
+
+## Timing a turn
 
 A turn is opened by the prompt that started it and closed by the event that
 ended it, so what a turn cost is measured once rather than accumulated as its
