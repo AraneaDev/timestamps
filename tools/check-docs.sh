@@ -543,11 +543,13 @@ cp_re='(^|[^A-Za-z0-9_/.-])(hooks/scripts|tools|tests|assets|commands|docs|\.git
 cp_missing=""
 while read -r path; do
   [ -n "$path" ] || continue
+  # The Pages workflow points at generated output, absent on a clean checkout.
+  [ "$path" = docs/.vitepress/dist ] && continue
   [ -e "$path" ] || cp_missing="$cp_missing $path"
 done < <(
   { grep -rhoE "$cp_re" \
          --include='*.sh' --include='*.md' --include='*.yml' --include='*.py' \
-         --exclude-dir='.venv' --exclude-dir='__pycache__' --exclude-dir='superpowers' \
+         --exclude-dir='.venv' --exclude-dir='__pycache__' --exclude-dir='superpowers' --exclude-dir='node_modules' \
          hooks tools tests commands docs .github .claude-plugin README.md CONTRIBUTING.md 2>/dev/null
     # Git hook scripts carry no extension, and --include excludes an
     # extensionless file even when it is named explicitly on the command line,

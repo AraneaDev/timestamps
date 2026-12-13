@@ -21,3 +21,7 @@ __pycache__/
 
 # Written by Claude Code each time it loads the hooks module.
 /.claude-plugin/types/
+
+/docs/node_modules/
+/docs/.vitepress/cache/
+/docs/.vitepress/dist/

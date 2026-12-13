@@ -1,11 +1,9 @@
 # Install
 
-Part of the Timestamps documentation. Start at the [README](../README.md).
-
 ## Requirements
 
-`jq`, and `bash`. That is the whole list. If `jq` is missing the plugin says so
-once and then does nothing, rather than failing quietly.
+Both clients need `bash` and `jq`. If `jq` is missing, the plugin warns you
+once and leaves the hooks inactive.
 
 ```text
 macOS           brew install jq
@@ -40,8 +38,9 @@ claude plugin marketplace update aranea
 claude plugin install timestamps@aranea
 ```
 
-Settings, history and command memory stay where they are and carry over. The
-settings command is now `/timestamps:configure`; `/timestamps` is gone. In
+Settings, history and command memory stay where they are and carry over. Use
+`/timestamps:configure` for the picker. On builds with hooks module support,
+`/timestamps` opens the [session panel](panel.md). In
 Codex, the same with `codex plugin remove claude-timestamp@aranea` and
 `codex plugin add timestamps@aranea`.
 
@@ -74,7 +73,7 @@ payload does not include Claude Code's `duration_ms`. Those measurements have
 whole-second precision and include the local hook lifecycle.
 
 The `time-awareness` and `settings` skills are bundled for Codex. When using
-the repository directly, Codex also reads the root [AGENTS.md](../AGENTS.md), and
+the repository directly, Codex also reads the root [AGENTS.md](https://github.com/AraneaDev/timestamps/blob/main/AGENTS.md), and
 the CLI can show or change settings with the same validated configuration:
 
 ```bash
@@ -132,3 +131,44 @@ Until it does, every hook exits without drawing anything.
 Pick **Local** for the session environment. Plugins do not load in the desktop
 app's WSL sessions, which is Anthropic's limitation rather than this plugin's.
 `bash` itself comes from Git for Windows, which the Code tab already requires.
+
+## Verify the install
+
+Send a short prompt in a new session. In Claude Code, look for the local
+time on the reply, then try `/timestamps turns`. In Codex, end the session and
+check [finished sessions](reports.md#finished-sessions) with `--stats`.
+The `codex exec` client records totals without printing them on exit.
+If nothing is recorded, check [hook trust and dependencies](troubleshooting.md).
+
+## Client support
+
+Claude Code in the terminal, the IDE extensions and the **Code** tab of the
+desktop app, and Codex. What works depends on the client, not on the model.
+Checked against Claude Code and Codex CLI 0.154.0.
+
+| Feature | Claude Code | Codex | Note |
+| --- | :---: | :---: | --- |
+| Timestamp marker on each message | ✓ | ✗ | Codex has no event for drawing on a message |
+| Idle divider and slow-turn colour | ✓ | ✗ | Drawn by the same marker |
+| Live turn clock in the footer | ✓ | ✗ | Needs a Claude Code build with hooks modules; `LIVE=off` hides it |
+| `/timestamps` pane: a dashboard of where the session's time went | ✓ | ✗ | Needs a Claude Code build with hooks modules; `LIVE=off` removes its call detail |
+| A slow tool's time, live, beside its usual time | ✓ | ✗ | Same; Codex has no module support |
+| Prompt time sent to the agent | ✓ | ✓ | |
+| Turn-length and slow-tool notes | ✓ | ✓ | Codex timings are whole seconds |
+| Resumption note, for a project or a conversation | ✓ | ✓ | |
+| Note after a compaction | ✓ | ✓ | |
+| Command memory and the usually-slow note | ✓ | ✓ | |
+| A call stopped at its time limit told apart from a failed one | ✓ | ✗ | Read from Claude Code's own report of the call |
+| A time limit raised before the call is stopped | ✓ | ✗ | `RAISE_LIMIT`; changes the call's `timeout` and nothing else |
+| Stale and failed checks named after a commit | ✓ | ✓ | `CHECK_NOTE`; counts changed files in a Git work tree |
+| Turn timeline, `--turns` | ✓ | ✓ | |
+| A turn that ends in an API error recorded as `error` | ✓ | ✗ | Codex has no `StopFailure` event |
+| Session summary at exit | ✓ | ✓ | Recorded in the history; `codex exec` does not display it |
+| History and `--stats` | ✓ | ✓ | |
+| `time-awareness` skill | ✓ | ✓ | |
+| `/timestamps:configure` command | ✓ | ✗ | Codex uses the `settings` skill or `setup.sh` |
+
+The **Chat** and **Cowork** tabs of the desktop app are not Claude Code and
+have no hooks, so nothing here reaches them. Cloud sessions on the web read
+hooks from the repository and from managed settings rather than from your
+`~/.claude`, so a personal install does not apply there either.

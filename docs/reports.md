@@ -1,13 +1,26 @@
 # Reports and history
 
-Part of the Timestamps documentation. Start at the [README](../README.md).
-
 Ask Claude how long you've been at this, or how much of it was waiting, and it
 answers in the chat, no command needed. The `time-awareness` skill runs one of
 the two reports below and answers from its numbers: `--session` for the
 session you are in, `--stats` for the ones already recorded.
 
-For a terminal view, run the script instead:
+## Choose a report
+
+| Question | Command | Scope |
+| --- | --- | --- |
+| How long have I waited in this session? | `--session` | Active session, including breaks |
+| Which turn took longest? | `--turns` | Individual turns in the active session |
+| How long does this command usually take? | `--commands` | Recorded runs in this project |
+| How long did I wait over the last seven days? | `--stats --since=7d` | Finished sessions in the last seven days |
+
+The examples use the plugin root provided to Claude Code hooks. In a checkout
+of Timestamps, run `bash hooks/scripts/setup.sh` from the repository root
+with the same options. The live `--session` and `--turns` commands look up
+`CLAUDE_CODE_SESSION_ID`. If your shell lacks that variable, use `--stats`
+after the session ends to check totals.
+
+## Finished sessions
 
 ```bash
 bash "$CLAUDE_PLUGIN_ROOT/hooks/scripts/setup.sh" --stats
@@ -17,8 +30,9 @@ bash "$CLAUDE_PLUGIN_ROOT/hooks/scripts/setup.sh" --stats
   <img src="../assets/stats.webp" alt="Totals across recorded sessions" width="660">
 </p>
 
-Each finished session is appended to the history file, and the oldest are
-dropped once there are more than `HISTORY_LIMIT` of them.
+By default, the plugin appends each finished session to
+`~/.claude/claude-timestamp-history.tsv`. It keeps the latest 200 sessions.
+Change `HISTORY_LIMIT` to keep a different number.
 
 The file holds timings only: five numbers and a date per session. The date is
 in whatever timezone you pinned, the same one the markers use, so a session you
@@ -34,6 +48,8 @@ and which tool took the waiting:
 bash "$CLAUDE_PLUGIN_ROOT/hooks/scripts/setup.sh" --stats --since=7d
 bash "$CLAUDE_PLUGIN_ROOT/hooks/scripts/setup.sh" --stats --project=timestamps
 ```
+
+## Current session and turns
 
 `--stats` only sees sessions that have already ended. For the one still
 running, `--session` reports how long this session has run, from inside
@@ -55,93 +71,17 @@ bash "$CLAUDE_PLUGIN_ROOT/hooks/scripts/setup.sh" --session --json
 
 ## The pane
 
-In Claude Code, `/timestamps` opens a pane beside the conversation, and closes
-it again. It shows where the session's time went, and lets you change the
-plugin's settings, on eight tabs:
+In Claude Code, open `/timestamps` for an interactive view. The
+[panel guide](panel.md) covers the tabs, keyboard shortcuts and call list.
 
-| Tab | What it shows |
-| --- | --- |
-| Overview | The session at a glance: how long it has run, how many turns, how long you waited and were away, how many calls were slow, stopped or failed; where the working time went as one bar; the calls that ran well over their usual time; the longest turns; the checks; the last notes sent to Claude |
-| Turns | Every turn with its start, its length and the time its listed calls took, and beside it the marked turn: its calls in the order they ran, each with its usual time, and what no call accounts for |
-| Commands | This project's command memory: runs, usual time, longest run, how often a command was stopped or failed, and the marked command's runs in this session |
-| Checks | Each check run this session, how it ended and how many files have changed since |
-| Told Claude | Every note the plugin sent Claude this session, newest first: slow and stopped calls, raised limits, stale checks, turn length, and what it said at session start |
-| History | Finished sessions by day (time, how long you waited, turns) and by project when `PROJECTS` is on |
-| Settings | Every setting with its value, which ones you changed, and which a project config pins; the marked one says what it does and what it accepts. Change it here, without a turn of the model |
-| Doctor | What `setup.sh --doctor` finds: the platform, the dependencies, the configuration in force and whether anything is wrong |
-
-<p align="center">
-  <img src="../assets/pane.webp" alt="The Overview tab of the pane" width="760">
-</p>
-
-<p align="center">
-  <img src="../assets/pane-turns.webp" alt="The Turns tab of the pane, with the marked turn's call beneath the list" width="760">
-</p>
-
-<p align="center">
-  <img src="../assets/pane-settings.webp" alt="The Settings tab of the pane: every setting with its value, and the marked one's description, accepted values and default" width="760">
-</p>
-
-<sub>A real session, recorded as it happened. The command memory was told
-beforehand that `sleep` usually takes three seconds, so the seven-second call
-the session made is one that ran over its usual time.</sub>
-
-A call is listed when it took five seconds or more, or was stopped at its
-limit. It is marked `▲` when it ran one and a half times its usual time or
-more, `■` when it was stopped at its limit and `✗` when it failed. A chain of
-commands has no single name, so it is listed as several commands; a call made
-by a subagent says so. "The rest" is a turn's time less its listed calls, and
-is left out when calls ran side by side and add up to more than the turn.
-
-Give the pane the keys with ctrl+x tab. Then:
-
-| Key | What it does |
-| --- | --- |
-| `1` to `8` | Open a tab |
-| `j`, `k` | Move the marker down and up |
-| `o` | On the overview, open the marked turn on the Turns tab |
-| `s` | On Turns and Commands, change the order of the list |
-| `r` | Read the session again |
-| `e` | On Settings, change the marked setting: a switch flips, a choice moves to its next value, anything else opens a field to type in |
-| `t` | On Settings, type a value for the marked setting, also where it has a list |
-| `d` | On Settings, put the marked setting back to its default |
-
-`/timestamps turns`, or any tab's name or the start of it, opens the pane on
-that tab. The pane is read again when a turn ends, and every few seconds while
-one runs. It is drawn on the terminal's own background, and in a narrow
-terminal the list and its detail stack instead of sitting side by side.
-
-In the fullscreen layout the pane is docked beside the conversation. In the
-classic layout Claude Code seats it above the prompt, in the few rows that are
-free there, and the pane takes its compact form: the title and the tabs with
-nothing between them, no blank rows, and the headline figures on one line.
-Either way the pane is exactly as tall as its room, with the keys on its last
-row. A page longer than the room is shown through a window that `j` and `k`
-move: first through the rows the marker can stand on, then on to the end of
-the page, and the keys row says how many rows are out of sight above and
-below.
-
-A change on the Settings tab is written by `setup.sh --only`, which checks the
-value the way the hooks read it and changes that setting's line in your config
-and no other: the settings you never touched stay unwritten, so they go on
-following the defaults. The tab says what the change came to, or why it was
-refused, and it applies from the next message. A setting that a project config
-pins is marked `⚑ project`: that file wins in its project, so a change to your
-own does nothing there, and the tab says so rather than pretending.
-
-It draws what the hooks recorded and records nothing itself: one run of
-`setup.sh --pane`, which prints everything above as JSON and can be run by
-hand. The slow calls and the notes come from two per-session lists the hooks
-keep while `LIVE` is on and any of the settings that keep the tool hook awake
-is (the notes, `COMMAND_MEMORY`, `CHECK_NOTE` or `TOOL_TIMING`); with all of
-those off the pane still shows the turns. Like the command memory, the list of
-calls holds a short key per call, never the command line, and both lists are
-cleared when the session ends.
+## Checks
 
 `--session` also lists the checks run in the session, newest first: when each
 ran, how it ended, and how many files in the work tree have changed since.
 `--session --json` carries them as `checks`, with `changed` null where it is
 not known.
+
+## Command memory
 
 `--commands` shows what the duration memory knows: how long each Bash command
 usually takes in this project, from its last 20 runs, how many of them failed

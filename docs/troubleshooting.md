@@ -1,8 +1,19 @@
 # Troubleshooting
 
-Part of the Timestamps documentation. Start at the [README](../README.md).
+## Start with the symptom
 
-## When something is wrong
+| Symptom | First check |
+| --- | --- |
+| No timestamps in Codex | Codex has no message marker. Check `--stats` after the session ends. |
+| No timings in Codex | Open `/hooks`, review the plugin hooks and check that you trust them. Start a new session. |
+| Two markers on each reply | Check for the old `claude-timestamp` plugin. Follow the [upgrade steps](install.md#upgrading-from-claude-timestamp). |
+| Replies have markers but `/timestamps` is missing | The [panel](panel.md) needs Claude Code hooks modules. The marker runs separately. Try `/timestamps:configure` for settings. |
+| The panel lists a turn without its calls | Check `LIVE`. Quick calls under five seconds are omitted unless stopped at their limit. |
+| Settings revert in one project | Look for a project override in [the configuration](configuration.md#project-settings). |
+| The latest session is missing from history | Read `--session` while it runs. Check `HISTORY` if it is still missing after exit. |
+| It works in WSL but not on Windows | Check the [separate Windows install](install.md#windows-wsl-and-the-desktop-app-are-separate-installs) and restart the desktop app. |
+
+## Run the diagnostic
 
 Ask Claude why you're not seeing timestamps and it reads the facts file and
 your config against `schema.json` to tell you what it finds. The most common
