@@ -316,3 +316,6 @@
     max-width: 1160px;
   }
 }
+
+.VPNav, .VPSidebar, .VPButton, .VPHero .name { font-family: var(--vp-font-family-mono); }
+.vp-doc a[href]::after, .VPNav a[href]::after { display: none !important; }
