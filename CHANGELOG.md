@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.0.45](https://github.com/AraneaDev/timestamps/compare/v0.0.44...v0.0.45) (2026-12-14)
+
+
+### Features
+
+* draw the clock in cyan by default, and make the screenshots readable ([#128](https://github.com/AraneaDev/timestamps/issues/128)) ([4c367a9](https://github.com/AraneaDev/timestamps/commit/4c367a9ccd28a233a2d4202dd2dab6b305a1be7f))
+
 ## [0.0.44](https://github.com/AraneaDev/timestamps/compare/v0.0.43...v0.0.44) (2026-11-16)
 
 
