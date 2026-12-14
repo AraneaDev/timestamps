@@ -1,7 +1,7 @@
 import { h } from 'vue'
 import DefaultTheme from 'vitepress/theme-without-fonts'
 import type { Theme } from 'vitepress'
-import overview from '../../../assets/pane.webp'
+import recording from '../../../assets/timestamps.webp'
 import './style.css'
 
 export default {
@@ -9,13 +9,13 @@ export default {
   Layout: () =>
     h(DefaultTheme.Layout, null, {
       'home-hero-image': () =>
-        h('figure', { class: 'panel-preview' }, [
+        h('figure', { class: 'recording-preview' }, [
           h('img', {
-            src: overview,
-            alt: 'Overview showing time spent waiting, slow calls and the longest turns',
+            src: recording,
+            alt: 'Two quick replies and a slow one in Claude Code, each with its time and duration',
             fetchpriority: 'high',
           }),
-          h('figcaption', '/timestamps · Overview in Claude Code'),
+          h('figcaption', 'Each reply shows when it came and how long it took'),
         ]),
     }),
 } satisfies Theme
