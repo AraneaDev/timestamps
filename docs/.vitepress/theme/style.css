@@ -79,7 +79,7 @@
 .VPFeature .title,
 .VPFeature .link-text,
 .vp-doc :is(h1, h2, h3, h4, h5, h6),
-.panel-preview figcaption {
+.recording-preview figcaption {
   font-family: var(--vp-font-family-mono);
 }
 
@@ -258,7 +258,7 @@
   line-height: 44px;
 }
 
-.panel-preview {
+.recording-preview {
   position: relative;
   overflow: hidden;
   border: 1px solid var(--ts-edge);
@@ -268,7 +268,7 @@
   box-shadow: 0 16px 42px #08090b26;
 }
 
-.panel-preview::before {
+.recording-preview::before {
   position: absolute;
   inset: 0 auto auto 16px;
   width: 48px;
@@ -277,13 +277,13 @@
   content: "";
 }
 
-.panel-preview img {
+.recording-preview img {
   display: block;
   width: 100%;
   height: auto;
 }
 
-.panel-preview figcaption {
+.recording-preview figcaption {
   padding: 9px 12px;
   border-top: 1px solid var(--ts-edge);
   color: var(--ts-muted);

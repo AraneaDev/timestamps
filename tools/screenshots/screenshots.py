@@ -670,7 +670,9 @@ echo "$c"
     conf = work / "config.conf"
     conf.write_text(DEMO_CONFIG)
 
-    cols, rows = 96, 90
+    # Narrow, with prompts short enough not to wrap: the docs homepage shows this
+    # about 540px wide, where 96 columns came out at 9px text.
+    cols, rows = 60, 90
     os.chdir(work)
     link_dir = Path(tempfile.mkdtemp(prefix="ct-", dir="/tmp"))
     plugin = link_dir / "timestamps"
@@ -685,9 +687,9 @@ echo "$c"
              # Spinner tips can name what is left on the account's plan.
              "--settings", '{"spinnerTipsEnabled": false}'],
             keys=[
-                (2.0, "What is the capital of Portugal? One word, no punctuation."), (3.0, "\r"),
-                (9.0, "Name three Portuguese cities, comma separated, nothing else."), (10.5, "\r"),
-                (16.0, "Run ./count-primes.sh in the foreground and reply with just the number."),
+                (2.0, "What is the capital of Portugal? One word."), (3.0, "\r"),
+                (9.0, "Name three Portuguese cities, nothing else."), (10.5, "\r"),
+                (16.0, "Run ./count-primes.sh, reply with just the number."),
                 (18.0, "\r"),
             ],
             cols=cols, rows=rows, settle=10, total=110,
