@@ -3,15 +3,27 @@ import { defineConfig } from 'vitepress'
 const repository = 'https://github.com/AraneaDev/timestamps'
 const base = '/timestamps/'
 
+const card = 'https://araneadev.github.io/timestamps/og-image.png'
+const cardAlt = "Timestamps — Find the command that kept you waiting."
+
 export default defineConfig({
   title: 'Timestamps',
   description: 'Message timestamps and a session panel in Claude Code, with timing reports for Claude Code and Codex.',
   base,
   appearance: 'dark',
-  head: [['link', { rel: 'icon', href: base + 'clock.svg' }]],
+  head: [
+    ['meta', { property: 'og:image', content: card }],
+    ['meta', { property: 'og:image:alt', content: cardAlt }],
+    ['meta', { property: 'og:image:width', content: '1200' }],
+    ['meta', { property: 'og:image:height', content: '630' }],
+    ['meta', { name: 'twitter:card', content: 'summary_large_image' }],
+    ['meta', { name: 'twitter:image', content: card }],
+    ['meta', { name: 'twitter:image:alt', content: cardAlt }],
+    ['link', { rel: 'icon', href: base + 'mark.svg' }],
+  ],
   markdown: { theme: { light: 'github-light', dark: 'github-dark-default' } },
   themeConfig: {
-    logo: '/clock.svg',
+    logo: '/mark.svg',
     nav: [
       { text: 'Guide', link: '/install' },
       { text: 'Reference', link: '/configuration' },
