@@ -5,6 +5,8 @@ next to it measures the turn from the moment you sent the prompt.
 
 ![Three turns with the slowest highlighted](../assets/timestamps.webp)
 
+The clock is cyan by default. For a quieter one, set `COLOR=dim`.
+
 ## Read a marker
 
 | Example | Meaning |

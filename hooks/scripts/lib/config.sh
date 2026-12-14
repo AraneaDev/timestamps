@@ -183,7 +183,7 @@ ct_load_config() {
   CT_TZ=""                    # empty = machine local time
   CT_DISPLAY_FORMAT="24h"     # preset name or raw strftime
   CT_CONTEXT_FORMAT="24h"
-  CT_COLOR="dim"
+  CT_COLOR="cyan"
   CT_MARKER_TEMPLATE='[{%date }%time{ %elapsed}{ · %tool}]'
   CT_TIME_COLOR=""            # empty = inherit COLOR
   CT_ELAPSED_COLOR=""
@@ -320,7 +320,7 @@ ct_validate_config() {
   _ct_require TZ             ct_is_valid_tz     ""
   _ct_require DISPLAY_FORMAT ct_is_valid_format 24h
   _ct_require CONTEXT_FORMAT ct_is_valid_format 24h
-  _ct_require COLOR          ct_is_valid_color  dim
+  _ct_require COLOR          ct_is_valid_color  cyan
   _ct_require MARKER_TEMPLATE ct_is_valid_marker '[{%date }%time{ %elapsed}{ · %tool}]' MARKER
   _ct_require TIME_COLOR      ct_is_valid_part_color  ""
   _ct_require ELAPSED_COLOR   ct_is_valid_part_color  ""

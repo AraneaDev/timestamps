@@ -184,7 +184,7 @@ tool timing are on:
 
 ```
 Currently:  [13:22:13]
-            Europe/Amsterdam, dim, elapsed on, tool timing off, slow at 60s
+            Europe/Amsterdam, cyan, elapsed on, tool timing off, slow at 60s
 ```
 
 The clock in that line is the time the plugin told you at the start of this

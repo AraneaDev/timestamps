@@ -18,7 +18,7 @@ session would have left it, the same approach the test suite uses.
 
 pyte is a terminal emulator, so what gets rendered is whatever was actually
 painted, escape codes and all. It models bold and italics but has no notion of
-SGR 2 (dim), which is exactly what this plugin uses by default, so Screen is
+SGR 2 (dim), which the wizard shows as one of the colours, so Screen is
 subclassed below to track it.
 
 Usage:  python screenshots.py [hero|picker|wizard|doctor|stats|markers|session|session-report|skill|pane|all]
@@ -111,6 +111,61 @@ def find_font(name):
     raise SystemExit(f"font not found: {name}. Install DejaVu Sans Mono.")
 
 
+# Dim text is drawn at full strength: a picture scaled down in a README is hard
+# enough to read without it. The wizard alone passes DIM_SAMPLE, because it lists
+# "dim" as a colour to choose and that row has to look different from "none".
+# Two thirds is what VTE and xterm use.
+DIM_SAMPLE = 2 / 3
+
+
+def dim_after(attrs, dim):
+    """Whether text is dim after one SGR sequence, given whether it was before.
+
+    The numbers of an extended colour are skipped, not read as attributes: the
+    2 in 38;2;r;g;b announces RGB, and an r, g or b of 2, 0 or 22 is a shade.
+    Claude Code colours nearly everything that way, so reading them as
+    attributes faded most of every session shot.
+    """
+    attrs = list(attrs) or [0]
+    i = 0
+    while i < len(attrs):
+        a = attrs[i]
+        if a in (38, 48, 58) and i + 1 < len(attrs):
+            i += {2: 5, 5: 3}.get(attrs[i + 1], 2)
+            continue
+        if a == 2:
+            dim = True
+        elif a in (0, 22):
+            dim = False
+        i += 1
+    return dim
+
+
+def drop_private_sgr(data):
+    """Split bytes into (what pyte may see, an unfinished escape to hold back).
+
+    ESC[>4;2m sets a keyboard mode. pyte ignores the > and reads "underline,
+    dim", so everything drawn after it faded until the next reset. The held
+    part is a sequence cut off by the end of a chunk: it goes in front of the
+    next one.
+    """
+    import re  # here, not above: the test lifts this function out alone
+    cut = re.search(rb"\x1b(\[[0-9;:<=>?]*)?\Z", data)
+    held = cut.group() if cut else b""
+    data = data[:len(data) - len(held)]
+    return re.sub(rb"\x1b\[>[0-9;:]*m", b"", data), held
+
+
+class TerminalStream(pyte.ByteStream):
+    """A pyte ByteStream that never shows it a private sequence as colour."""
+
+    _held = b""
+
+    def feed(self, data):
+        data, self._held = drop_private_sgr(self._held + data)
+        super().feed(data)
+
+
 class DimScreen(pyte.Screen):
     """A pyte Screen that also remembers which cells were drawn dim."""
 
@@ -120,11 +175,7 @@ class DimScreen(pyte.Screen):
         self._dim = False
 
     def select_graphic_rendition(self, *attrs, **kwargs):
-        for a in attrs:
-            if a == 2:
-                self._dim = True
-            elif a in (0, 22):
-                self._dim = False
+        self._dim = dim_after(attrs, self._dim)
         super().select_graphic_rendition(*attrs, **kwargs)
 
     def draw(self, data):
@@ -317,7 +368,7 @@ def font_metrics(scale):
     return font, boldf, cw, ch, pad
 
 
-def compose_frame(screen, cols, top, bot, font, boldf, cw, ch, pad, content_bot=None, left=0, grounds=False):
+def compose_frame(screen, cols, top, bot, font, boldf, cw, ch, pad, content_bot=None, left=0, grounds=False, dim=1.0):
     """Paint one rectangular window of a pyte screen to an RGB image.
 
     Shared by the still-shot renderer and the animation frame sampler, so a frame
@@ -362,7 +413,7 @@ def compose_frame(screen, cols, top, bot, font, boldf, cw, ch, pad, content_bot=
                 fg, ground = ground, fg
                 d.rectangle([px, py, px + cw - 1, py + ch - 1], fill=ground)
             if screen.dim.get((y, x)):
-                fg = blend(fg, ground, 0.45)
+                fg = blend(fg, ground, dim)
             glyph = GLYPH_SUBSTITUTIONS.get(c.data, c.data)
             d.text((px, py), glyph, font=boldf if c.bold else font, fill=fg)
     return img
@@ -380,13 +431,13 @@ def save_image(img, out):
     print(f"wrote {out.relative_to(ROOT)}  ({img.width}x{img.height}, {size / 1024:.1f} KiB)")
 
 
-def render(raw, out, cols, rows, first=None, last=None, scale=2, crlf=False):
+def render(raw, out, cols, rows, first=None, last=None, scale=2, crlf=False, dim=1.0):
     screen = DimScreen(cols, rows)
     if crlf:
         # Plain command output uses bare newlines. A terminal needs the CR to
         # return to column zero, or every line starts where the last one ended.
         raw = raw.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
-    pyte.ByteStream(screen).feed(raw)
+    TerminalStream(screen).feed(raw)
 
     font, boldf, cw, ch, pad = font_metrics(scale)
 
@@ -394,7 +445,7 @@ def render(raw, out, cols, rows, first=None, last=None, scale=2, crlf=False):
     top = first if first is not None else (used[0] if used else 0)
     bot = last if last is not None else (used[-1] if used else rows - 1)
 
-    img = compose_frame(screen, cols, top, bot, font, boldf, cw, ch, pad)
+    img = compose_frame(screen, cols, top, bot, font, boldf, cw, ch, pad, dim=dim)
     save_image(img, out)
 
 
@@ -473,7 +524,7 @@ def sample_frames(timeline, elapsed, cols, rows, top, bot, scale, dt):
     different row every time the transcript grows -- never gets painted.
     """
     screen = DimScreen(cols, rows)
-    stream = pyte.ByteStream(screen)
+    stream = TerminalStream(screen)
     font, boldf, cw, ch, pad = font_metrics(scale)
 
     steps = max(1, round(elapsed / dt))
@@ -543,7 +594,7 @@ def save_timed_animation(frames, out, elapsed):
 
 # SLOW_AFTER sits well clear of a quick answer's few seconds: at 5, a model
 # that took exactly 5s coloured the "fast" turns as slow, and the hero's
-# point, two dim turns and one coloured, was lost.
+# point, two cyan turns and one with a yellow duration, was lost.
 # The person's own settings stay out of every shot: their hooks once printed an
 # error with home-directory paths into the hero, and their status line and other
 # plugins are theirs, not the plugin's. Project and local settings of the empty
@@ -553,7 +604,7 @@ ISOLATED = ["--setting-sources", "project,local"]
 DEMO_CONFIG = """\
 TZ=Europe/Amsterdam
 DISPLAY_FORMAT=24h
-COLOR=dim
+COLOR=cyan
 ELAPSED=on
 SLOW_AFTER=15
 SLOW_COLOR=yellow
@@ -566,7 +617,7 @@ DOCTOR_CONFIG = """\
 TZ=Europe/Amsterdam
 DISPLAY_FORMAT=24h
 CONTEXT_FORMAT=24h
-COLOR=dim
+COLOR=cyan
 ELAPSED=on
 SLOW_AFTER=60
 SLOW_COLOR=yellow
@@ -583,13 +634,10 @@ def shot_hero():
 
     Two quick turns, then one slow enough to name its tool. The third prompt
     has to make Claude actually run something slow, or TOOL_TIMING has
-    nothing to attribute. It asks for an exact count that cannot be recalled
-    or estimated, only computed, and rules out every interpreter but bash's
-    own (slow) integer arithmetic so the trial division can't be handed off
-    to something fast. That keeps it a single dominant Bash call rather than
-    work split across tools -- and being pure arithmetic with no filesystem
-    or network access, it can't touch anything outside this work directory
-    even by accident. Prompts are spaced tight (a few seconds apart) rather
+    nothing to attribute. It runs a script staged here, a prime count in
+    bash's own (slow) arithmetic, rather than one the model writes: left to
+    write it, the model once chose a loop that outlasted the recording. The
+    script touches no files and no network. Prompts are spaced tight (a few seconds apart) rather
     than the leisurely gaps an earlier still version of this shot used, so
     the whole recording -- and the animation's own runtime -- stays under a minute
     without asking a reader to sit through dead air.
@@ -605,6 +653,20 @@ def shot_hero():
         raise SystemExit("claude is not on PATH; cannot capture the hero shot.")
     work = WORK / "hero"
     work.mkdir(parents=True, exist_ok=True)
+    script = work / "count-primes.sh"
+    script.write_text("""#!/usr/bin/env bash
+# Counts the primes below 300000 by trial division.
+c=0
+for ((n = 2; n < 300000; n++)); do
+  p=1
+  for ((d = 2; d * d <= n; d++)); do
+    if ((n % d == 0)); then p=0; break; fi
+  done
+  ((c += p))
+done
+echo "$c"
+""")
+    script.chmod(0o755)
     conf = work / "config.conf"
     conf.write_text(DEMO_CONFIG)
 
@@ -615,14 +677,18 @@ def shot_hero():
     plugin.symlink_to(ROOT)
     try:
         raw, timeline, elapsed = capture_pty(
-            ["claude", "--plugin-dir", str(plugin), *ISOLATED],
+            # The default permission mode, whatever the account's own is: auto
+            # mode can open with a dialog of its own, which swallowed every
+            # prompt after the first. Bash is allowed, so nothing asks.
+            ["claude", "--plugin-dir", str(plugin), *ISOLATED,
+             "--permission-mode", "default", "--allowedTools", "Bash",
+             # Spinner tips can name what is left on the account's plan.
+             "--settings", '{"spinnerTipsEnabled": false}'],
             keys=[
                 (2.0, "What is the capital of Portugal? One word, no punctuation."), (3.0, "\r"),
                 (9.0, "Name three Portuguese cities, comma separated, nothing else."), (10.5, "\r"),
-                (16.0, "Run one bash command that counts, by trial division using only "
-                        "bash's own integer arithmetic (no python, bc, or awk), how many "
-                        "integers below 220000 are prime. Actually execute it, don't "
-                        "estimate. Reply with just the final count."), (18.0, "\r"),
+                (16.0, "Run ./count-primes.sh in the foreground and reply with just the number."),
+                (18.0, "\r"),
             ],
             cols=cols, rows=rows, settle=10, total=110,
             env={"CLAUDE_TIMESTAMP_CONFIG": str(conf)}, record=True,
@@ -639,7 +705,7 @@ def shot_hero():
     # scrolls, so a row position printed to means the same thing at every
     # moment in the recording.
     screen = DimScreen(cols, rows)
-    pyte.ByteStream(screen).feed(raw)
+    TerminalStream(screen).feed(raw)
     lines = screen.display
     first = next((y for y in range(rows) if lines[y].lstrip().startswith("❯")), 12) - 1
     last = max((y for y in range(rows) if lines[y].strip().startswith("✻")), default=rows - 1)
@@ -670,10 +736,9 @@ def shot_picker():
     real one produced a frame that visibly disagreed with itself -- the hooks'
     duration was coloured past a demo SLOW_AFTER while the picker's own text
     named the real, much higher, threshold. Leaving the variable unset means
-    both halves read the same file, so the picker shows whatever the real
-    account is actually configured with. That is a mild, known privacy cost,
-    no worse than what the crop below already accepts by publishing the
-    account's real settings as text.
+    both halves read the same file. The crop below starts at the question, so
+    the summary of the account's settings above it stays out, as does the
+    "failed" count for project configs that do not exist.
 
     Reproducibility warning: the keys/settle/total below were tuned against a
     work directory `claude` had already been run in before, in a nested child
@@ -719,12 +784,14 @@ def shot_picker():
         shutil.rmtree(link_dir, ignore_errors=True)
     (work / "picker.raw").write_bytes(raw)
 
-    # Crop past the welcome banner, which carries the account's name, email and
-    # organisation. Those do not belong in a published screenshot.
+    # Crop to the question itself: above it are the welcome banner, with the
+    # account's name, email and organisation, and a summary of its settings.
     screen = DimScreen(cols, rows)
-    pyte.ByteStream(screen).feed(raw)
+    TerminalStream(screen).feed(raw)
     lines = screen.display
-    first = next((y for y in range(rows) if lines[y].lstrip().startswith("❯")), 12) - 1
+    first = next((y for y in range(rows) if lines[y].strip().startswith("Ask ·")), None)
+    if first is None:
+        raise SystemExit(f"the question was not on screen; see {work / 'picker.raw'}")
     render(raw, ASSETS / "picker.webp", cols, rows, first=first)
 
 
@@ -761,7 +828,7 @@ def shot_wizard():
         cwd=str(work / "home"),
     )
     (work / "wizard.raw").write_bytes(raw)
-    render(raw, ASSETS / "wizard.webp", cols, rows)
+    render(raw, ASSETS / "wizard.webp", cols, rows, dim=DIM_SAMPLE)
 
 
 def shot_doctor():
@@ -905,11 +972,11 @@ render_row() {
 echo "MARKER templates, rendered by the real code"
 echo
 for tpl in "${templates[@]}"; do
-  render_row "$tpl" dim "" "" ""
+  render_row "$tpl" cyan "" "" ""
 done
 echo
-echo "Per-part colour (TIME_COLOR=gray ELAPSED_COLOR=cyan):"
-render_row '%time{ %elapsed}' dim gray cyan ""
+echo "Per-part colour (TIME_COLOR=cyan ELAPSED_COLOR=green):"
+render_row '%time{ %elapsed}' cyan cyan green ""
 """
 
 
@@ -938,7 +1005,7 @@ def shot_markers():
 SESSION_CONFIG = """\
 TZ=Europe/Amsterdam
 DISPLAY_FORMAT=24h
-COLOR=dim
+COLOR=cyan
 ELAPSED=on
 SLOW_AFTER=60
 IDLE_AFTER=3600
@@ -1122,7 +1189,7 @@ def shot_skill():
     os.chdir(work)
     try:
         raw = capture_pty(
-            ["claude", "--plugin-dir", str(plugin), "--model", "haiku", *ISOLATED,
+            ["claude", "--plugin-dir", str(plugin), "--model", "sonnet", *ISOLATED,
              "--allowedTools", "Bash", "Skill"],
             keys=[
                 (6.0, "What is the capital of Portugal? One word, no punctuation."), (7.5, "\r"),
@@ -1139,7 +1206,7 @@ def shot_skill():
     # Crop past the welcome banner, which carries the account's name, email
     # and organisation, as the hero and picker shots do.
     screen = DimScreen(cols, rows)
-    pyte.ByteStream(screen).feed(raw)
+    TerminalStream(screen).feed(raw)
     lines = screen.display
     first = next((y for y in range(rows) if lines[y].lstrip().startswith("❯")), 12) - 1
     # Stop at the last "✻ ... done" line, as the hero shot does: below it are
@@ -1224,7 +1291,7 @@ def shot_pane():
 
     def picture(chunks, out):
         screen = DimScreen(cols, rows)
-        stream = pyte.ByteStream(screen)
+        stream = TerminalStream(screen)
         for chunk in chunks:
             stream.feed(chunk)
         lines = screen.display
