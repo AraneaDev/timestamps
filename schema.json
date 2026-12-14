@@ -37,7 +37,7 @@
       "describes": "clock format of the time Claude is told"
     },
     "COLOR": {
-      "default": "dim",
+      "default": "cyan",
       "validator": "ct_is_valid_color",
       "aliases": ["off", "grey"],
       "values": [

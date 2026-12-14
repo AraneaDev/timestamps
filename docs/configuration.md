@@ -216,7 +216,7 @@ cannot run anything.
 | `TZ` | machine local | IANA name such as `Europe/Amsterdam`, or empty for local time |
 | `DISPLAY_FORMAT` | `24h` | `24h`, `short`, `12h`, `iso`, or any strftime string |
 | `CONTEXT_FORMAT` | `24h` | Same values, for the time Claude is told |
-| `COLOR` | `dim` | `none`, `dim`, `gray`, `red`, `green`, `yellow`, `blue`, `magenta`, `cyan` |
+| `COLOR` | `cyan` | `none`, `dim`, `gray`, `red`, `green`, `yellow`, `blue`, `magenta`, `cyan` |
 | `MARKER` | `[{%date }%time{ %elapsed}{ · %tool}]` | The marker's layout. `%time`, `%elapsed`, `%tool` and `%date` are the parts, a `{...}` group holds at least one part and disappears when every part inside it is empty, and groups do not nest |
 | `TIME_COLOR` | inherit | Colour of `%time` and `%date`; empty follows `COLOR` |
 | `ELAPSED_COLOR` | inherit | Colour of `%elapsed`; `SLOW_COLOR` still wins on a slow turn |
@@ -251,7 +251,7 @@ doing nothing, and it is named at the start of the next session and by
 
 ```text
 Some timestamps settings could not be used.
-  COLOR=banana is not valid, using dim
+  COLOR=banana is not valid, using cyan
   SLOW_AFTER=soon is not valid, using 60
 Run /timestamps:configure to fix them.
 ```

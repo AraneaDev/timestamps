@@ -170,7 +170,7 @@ fresh
 ct_load_config
 is "defaults: display format" "24h" "$CT_DISPLAY_FORMAT"
 # shellcheck disable=SC2153  # CT_COLOR is the library's variable, not a typo for NO_COLOR
-is "defaults: color" "dim" "$CT_COLOR"
+is "defaults: color" "cyan" "$CT_COLOR"
 is "defaults: timezone is machine local" "" "$CT_TZ"
 is "defaults: elapsed on" "on" "$CT_ELAPSED"
 
@@ -266,7 +266,7 @@ ENABLED=off
 TZ=Asia/Tokyo
 DISPLAY_FORMAT=short
 CONTEXT_FORMAT=iso
-COLOR=cyan
+COLOR=gray
 MARKER=%time
 TIME_COLOR=green
 ELAPSED_COLOR=blue
@@ -290,7 +290,7 @@ is "parse: ENABLED"        "off"        "$CT_ENABLED"
 is "parse: TZ"             "Asia/Tokyo" "$CT_TZ"
 is "parse: DISPLAY_FORMAT" "short"      "$CT_DISPLAY_FORMAT"
 is "parse: CONTEXT_FORMAT" "iso"        "$CT_CONTEXT_FORMAT"
-is "parse: COLOR"          "cyan"       "$CT_COLOR"
+is "parse: COLOR"          "gray"       "$CT_COLOR"
 # The one key whose variable is not its own name, because the renderer already
 # owns CT_MARKER for the rendered result.
 is "parse: MARKER lands in the template variable" "%time" "$CT_MARKER_TEMPLATE"
@@ -338,7 +338,7 @@ _ct_read_config_file "$PARSE"
 is "parse: an unmatched double quote stays in the value" '"cyan' "$CT_COLOR"
 is "parse: an unmatched single quote stays in the value" "'UTC" "$CT_TZ"
 ct_validate_config
-is "parse: the unmatched quote makes the colour invalid" "dim" "$CT_COLOR"
+is "parse: the unmatched quote makes the colour invalid" "cyan" "$CT_COLOR"
 contains "parse: and the problem names the value as written" \
   'COLOR="cyan is not valid' "$CT_CONFIG_PROBLEMS"
 
@@ -351,7 +351,7 @@ _ct_read_config_file "$PARSE"
 is "parse: an empty double-quoted value strips to empty" "" "$CT_COLOR"
 is "parse: an empty single-quoted value strips to empty" "" "$CT_TIME_COLOR"
 ct_validate_config
-is "parse: an empty COLOR is invalid and falls back" "dim" "$CT_COLOR"
+is "parse: an empty COLOR is invalid and falls back" "cyan" "$CT_COLOR"
 is "parse: an empty TIME_COLOR means inherit, not invalid" "" "$CT_TIME_COLOR"
 
 # Written literally: this case is about the bytes in the file. One CR-ended
@@ -365,9 +365,9 @@ is "parse: an empty TIME_COLOR means inherit, not invalid" "" "$CT_TIME_COLOR"
 # cover; there is no input that reaches only it, so there is nothing further to
 # assert here.
 fresh
-printf 'COLOR=cyan\r' > "$PARSE"
+printf 'COLOR=gray\r' > "$PARSE"
 _ct_read_config_file "$PARSE"
-is "parse: a CR-ended final line with no newline is still read" "cyan" "$CT_COLOR"
+is "parse: a CR-ended final line with no newline is still read" "gray" "$CT_COLOR"
 
 # The =-less guard is the load-bearing half of this one: without it the line
 # "COLOR" parses as key and value both "COLOR" and the setting changes.
@@ -381,7 +381,7 @@ is "parse: a CR-ended final line with no newline is still read" "cyan" "$CT_COLO
 fresh
 printf '\n   \n# COLOR=banana\nmalformed line with no equals\nCOLOR\n' > "$PARSE"
 _ct_read_config_file "$PARSE"
-is "parse: blank, whitespace, comment and =-less lines are skipped" "dim" "$CT_COLOR"
+is "parse: blank, whitespace, comment and =-less lines are skipped" "cyan" "$CT_COLOR"
 
 # The comment guard is anchored at the first character, so an indented '#' is
 # not a comment. The line has an '=' in it and is parsed as the key '# COLOR',
@@ -395,7 +395,7 @@ is "parse: blank, whitespace, comment and =-less lines are skipped" "dim" "$CT_C
 fresh
 printf '   # COLOR=banana\n' > "$PARSE"
 _ct_read_config_file "$PARSE"
-is "parse: an indented comment does not set the key it names" "dim" "$CT_COLOR"
+is "parse: an indented comment does not set the key it names" "cyan" "$CT_COLOR"
 
 # An empty key matches no arm of the case statement, so nothing is assigned
 # and nothing new appears.
@@ -404,7 +404,7 @@ parse_before="$(parse_dump)"
 printf '=orphan\n' > "$PARSE"
 _ct_read_config_file "$PARSE"
 is "parse: a line with an empty key changes nothing" \
-  "dim 24h on" "$CT_COLOR $CT_DISPLAY_FORMAT $CT_ELAPSED"
+  "cyan 24h on" "$CT_COLOR $CT_DISPLAY_FORMAT $CT_ELAPSED"
 is "parse: a line with an empty key touches no variable at all" \
   "" "$(parse_changed "$parse_before" "$(parse_dump)")"
 
@@ -414,9 +414,9 @@ is "parse: a line with an empty key touches no variable at all" \
 # read the file down to THEME and no further.
 fresh
 parse_before="$(parse_dump)"
-printf 'COLOR=cyan\nUNKNOWN_KEY=whatever\nTHEME=x\nELAPSED=off\n' > "$PARSE"
+printf 'COLOR=gray\nUNKNOWN_KEY=whatever\nTHEME=x\nELAPSED=off\n' > "$PARSE"
 _ct_read_config_file "$PARSE"
-is "parse: an unknown key leaves the key before it alone" "cyan" "$CT_COLOR"
+is "parse: an unknown key leaves the key before it alone" "gray" "$CT_COLOR"
 is "parse: an unknown key leaves the key after it alone"  "off"  "$CT_ELAPSED"
 # Ignored means ignored, not stored under a name nobody reads. A reader that
 # assigned by name would leave CT_UNKNOWN_KEY and CT_THEME behind here.
@@ -2593,12 +2593,12 @@ is "a good config reports no problems" "" "$CT_CONFIG_PROBLEMS"
 
 fresh 'SLOW_AFTER=abc' 'COLOR=banana' 'ELAPSED=maybe' 'DISPLAY_FORMAT=wat' 'INJECT_CONTEXT=perhaps'
 is "a bad number falls back"   "60"   "$CT_SLOW_AFTER"
-is "a bad colour falls back"   "dim"  "$CT_COLOR"
+is "a bad colour falls back"   "cyan"  "$CT_COLOR"
 is "a bad toggle falls back"   "on"   "$CT_ELAPSED"
 is "a bad format falls back"   "24h"  "$CT_DISPLAY_FORMAT"
 is "a bad boolean falls back"  "true" "$CT_INJECT_CONTEXT"
 contains "the bad value is named"      "COLOR=banana" "$CT_CONFIG_PROBLEMS"
-contains "the replacement is named"    "using dim"    "$CT_CONFIG_PROBLEMS"
+contains "the replacement is named"    "using cyan"    "$CT_CONFIG_PROBLEMS"
 is "every bad value is reported" "5" "$(printf '%s\n' "$CT_CONFIG_PROBLEMS" | grep -c 'is not valid')"
 
 if command -v jq >/dev/null 2>&1; then
@@ -2607,7 +2607,7 @@ if command -v jq >/dev/null 2>&1; then
   fresh 'SLOW_AFTER=abc' 'COLOR=banana' 'ELAPSED=off' 'DATE_ROLLOVER=off' 'IDLE_AFTER=oops'
   out="$(printf '{"session_id":"bad","index":0,"delta":"x"}' | bash "$SCRIPTS/message-display.sh" 2>/dev/null | jq -r '.hookSpecificOutput.displayContent' 2>/dev/null)"
   contains "a nonsense config still renders a marker" "] x" "$(strip_ansi "$out")"
-  contains "an unusable colour falls back to the default" "[2m" "$out"
+  contains "an unusable colour falls back to the default" "[36m" "$out"
 
   out="$(printf '{"session_id":"x"}' | bash "$SCRIPTS/session-start.sh" | jq -r '.systemMessage')"
   contains "session start names the broken settings" "COLOR=banana" "$out"
@@ -2783,7 +2783,7 @@ is "validate: each setting reported exactly once, under the key the user typed" 
 # Replacing them is the point: nothing downstream tests a CT_* variable before
 # using it, so all twenty have to be usable on the way out.
 is "validate: and every one of them is left holding its own default" \
-  "on||24h|24h|dim|[{%date }%time{ %elapsed}{ · %tool}]||||on|on|60|yellow|3600|on|on|off|on|200|true" \
+  "on||24h|24h|cyan|[{%date }%time{ %elapsed}{ · %tool}]||||on|on|60|yellow|3600|on|on|off|on|200|true" \
   "$CT_ENABLED|$CT_TZ|$CT_DISPLAY_FORMAT|$CT_CONTEXT_FORMAT|$CT_COLOR|$CT_MARKER_TEMPLATE|$CT_TIME_COLOR|$CT_ELAPSED_COLOR|$CT_TOOL_COLOR|$CT_ELAPSED|$CT_DATE_ROLLOVER|$CT_SLOW_AFTER|$CT_SLOW_COLOR|$CT_IDLE_AFTER|$CT_SUMMARY|$CT_SUBAGENTS|$CT_TOOL_TIMING|$CT_HISTORY|$CT_HISTORY_LIMIT|$CT_INJECT_CONTEXT"
 
 # CT_CONFIG_PROBLEMS is rebuilt on each call rather than appended to. One
@@ -2806,7 +2806,7 @@ ct_validate_config
 is "validate: a second pass over the repaired values reports nothing" \
   "" "$CT_CONFIG_PROBLEMS"
 is "validate: and leaves the repairs it already made alone" \
-  "dim 60" "$CT_COLOR $CT_SLOW_AFTER"
+  "cyan 60" "$CT_COLOR $CT_SLOW_AFTER"
 
 # An empty value is what a half-deleted line looks like. Five settings read it
 # as a real answer -- TZ means machine local time, the three part colours mean
@@ -2818,7 +2818,7 @@ fresh 'ENABLED=' 'TZ=' 'DISPLAY_FORMAT=' 'CONTEXT_FORMAT=' 'COLOR=' 'MARKER=' \
       'SLOW_AFTER=' 'SLOW_COLOR=' 'IDLE_AFTER=' 'SUMMARY=' 'SUBAGENTS=' \
       'TOOL_TIMING=' 'HISTORY=' 'HISTORY_LIMIT=' 'INJECT_CONTEXT='
 is "validate: an empty value falls back wherever empty means nothing" \
-  "on|24h|24h|dim|on|on|60|yellow|3600|on|on|off|on|200|true" \
+  "on|24h|24h|cyan|on|on|60|yellow|3600|on|on|off|on|200|true" \
   "$CT_ENABLED|$CT_DISPLAY_FORMAT|$CT_CONTEXT_FORMAT|$CT_COLOR|$CT_ELAPSED|$CT_DATE_ROLLOVER|$CT_SLOW_AFTER|$CT_SLOW_COLOR|$CT_IDLE_AFTER|$CT_SUMMARY|$CT_SUBAGENTS|$CT_TOOL_TIMING|$CT_HISTORY|$CT_HISTORY_LIMIT|$CT_INJECT_CONTEXT"
 is "validate: and stays empty for the five that read empty as an answer" \
   "" "$CT_TZ$CT_TIME_COLOR$CT_ELAPSED_COLOR$CT_TOOL_COLOR$CT_MARKER_TEMPLATE"
@@ -2847,7 +2847,7 @@ ct_rc=0
 ct_validate_config || ct_rc=$?
 is "validate: an unusable config is still a success" "0" "$ct_rc"
 is "validate: and it repaired every one of them anyway" \
-  "on||24h|dim|60|200|true" \
+  "on||24h|cyan|60|200|true" \
   "$CT_ENABLED|$CT_TZ|$CT_DISPLAY_FORMAT|$CT_COLOR|$CT_SLOW_AFTER|$CT_HISTORY_LIMIT|$CT_INJECT_CONTEXT"
 
 # And it says none of it out loud. message-display.sh writes JSON to stdout, so
@@ -5253,6 +5253,33 @@ bad_assets="$(for f in "$ROOT"/assets/*; do
   [ "$sig" = "WEBP" ] || basename "$f"
 done)"
 is "every file in assets/ is a WebP" "" "$bad_assets"
+
+# A colour sequence carries its own numbers: the 2 in 38;2;r;g;b says "RGB
+# follows", not "dim". Reading it as dim faded every coloured cell in the pane
+# shots to less than half its brightness. The function is lifted out of the file
+# because importing it needs pyte and Pillow, which only the shots' venv has.
+if command -v python3 >/dev/null 2>&1; then
+  dim_cases="$(python3 - "$ROOT/tools/screenshots/screenshots.py" <<'PY'
+import ast, sys
+tree = ast.parse(open(sys.argv[1], encoding="utf-8").read())
+fn = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in ("dim_after", "drop_private_sgr")]
+ns = {}
+exec(compile(ast.Module(fn, []), "dim_after", "exec"), ns)
+f = ns.get("dim_after", lambda attrs, dim: "missing")
+for attrs, dim in [
+    ((38, 2, 153, 153, 153), False), ((48, 2, 55, 55, 55), False), ((38, 5, 2), False),
+    ((38, 2, 0, 22, 9), True), ((2,), False), ((38, 2, 1, 1, 1, 2), False),
+    ((22,), True), ((0,), True), ((), True),
+]:
+    print(f(attrs, dim))
+g = ns.get("drop_private_sgr", lambda data: "missing")
+print(g(b"a\x1b[>4;2mb\x1b[2mc") == (b"ab\x1b[2mc", b""))
+print(g(b"a\x1b[>4;") == (b"a", b"\x1b[>4;"))
+PY
+)"
+  is "screenshots: only a real SGR 2 is dim, never a colour's own numbers" \
+    "False False False True True True False False False True True" "$(printf '%s' "$dim_cases" | tr '\n' ' ')"
+fi
 
 echo
 echo "display width"
