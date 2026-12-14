@@ -5278,7 +5278,7 @@ print(g(b"a\x1b[>4;") == (b"a", b"\x1b[>4;"))
 PY
 )"
   is "screenshots: only a real SGR 2 is dim, never a colour's own numbers" \
-    "False False False True True True False False False True True" "$(printf '%s' "$dim_cases" | tr '\n' ' ')"
+    "False False False True True True False False False True True" "$(printf '%s' "$dim_cases" | tr -d '\r' | tr '\n' ' ')"
 fi
 
 echo
