@@ -6,7 +6,7 @@
 
 **Find the command that kept you waiting.**
 
-[Install](#install) · [Documentation](https://araneadev.github.io/timestamps/) · [Tool page](https://aranea.dev/tools/timestamps)
+[Install](#install) · [Documentation](https://timestamps.aranea.dev/) · [Tool page](https://aranea.dev/tools/timestamps)
 
 [![Release](https://img.shields.io/github/v/release/AraneaDev/timestamps?label=release&include_prereleases)](https://github.com/AraneaDev/timestamps/releases)
 [![Tool page](https://img.shields.io/badge/tool%20page-aranea.dev-0b7285)](https://aranea.dev/tools/timestamps)
@@ -15,7 +15,7 @@
 [![License](https://img.shields.io/github/license/AraneaDev/timestamps?label=license&color=yellow)](./LICENSE)
 [![Language](https://img.shields.io/github/languages/top/AraneaDev/timestamps)](https://github.com/AraneaDev/timestamps)
 [![Last commit](https://img.shields.io/github/last-commit/AraneaDev/timestamps?label=last%20commit)](https://github.com/AraneaDev/timestamps/commits/main)
-[![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Windows-364fc7)](https://araneadev.github.io/timestamps/troubleshooting.html#platform-notes)
+[![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Windows-364fc7)](https://timestamps.aranea.dev/troubleshooting.html#platform-notes)
 [![Conventional Commits](https://img.shields.io/badge/commits-conventional-fe5196?logo=conventionalcommits&logoColor=white)](https://www.conventionalcommits.org/)
 [![Status](https://img.shields.io/badge/status-released-2b8a3e)](#install)
 
@@ -53,6 +53,6 @@ Review the hooks when prompted. Codex receives timing notes and records reports.
 
 In Claude Code, press Ctrl+X then Tab to select the panel. Choose a turn with `j` or `k` and press `o` to inspect its commands.
 
-[Panel guide](https://araneadev.github.io/timestamps/panel.html) · [Reports](https://araneadev.github.io/timestamps/reports.html)
+[Panel guide](https://timestamps.aranea.dev/panel.html) · [Reports](https://timestamps.aranea.dev/reports.html)
 
 [License](LICENSE) · [Changelog](CHANGELOG.md)

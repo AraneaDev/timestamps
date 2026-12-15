@@ -1,9 +1,9 @@
 import { defineConfig } from 'vitepress'
 
 const repository = 'https://github.com/AraneaDev/timestamps'
-const base = '/timestamps/'
+const base = '/'
 
-const card = 'https://araneadev.github.io/timestamps/og-image.png'
+const card = 'https://timestamps.aranea.dev/og-image.png'
 const cardAlt = "Timestamps — Find the command that kept you waiting."
 
 export default defineConfig({
