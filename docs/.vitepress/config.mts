@@ -1,9 +1,9 @@
 import { defineConfig } from 'vitepress'
 
 const repository = 'https://github.com/AraneaDev/timestamps'
-const base = '/timestamps/'
+const base = '/'
 
-const card = 'https://araneadev.github.io/timestamps/og-image.png'
+const card = 'https://timestamps.aranea.dev/og-image.png'
 const cardAlt = "Timestamps — Find the command that kept you waiting."
 
 export default defineConfig({
@@ -49,7 +49,7 @@ export default defineConfig({
     editLink: { pattern: repository + '/edit/main/docs/:path' },
     footer: {
       message: 'Built by <a href="https://tim-schipper.nl/en">Tim Schipper</a> and released as open source under <a href="https://aranea.dev">aranea.dev</a>.',
-      copyright: '<a href="https://aranea.dev/tools/timestamps">Timestamps on aranea.dev</a> · MIT license',
+      copyright: '<a href="https://aranea.dev/tools/timestamps">Timestamps on aranea.dev</a> · Released under the MIT license.',
     },
   },
 })
