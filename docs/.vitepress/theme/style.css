@@ -573,3 +573,54 @@ html:not(.dark) .vp-doc img[src*="#gh-dark-mode-only"] {
     font: 700 14px var(--kn-mono);
     color: var(--vp-c-brand-1);
 }
+
+.vp-doc img[role="button"] { cursor: zoom-in; }
+html:has(.shot-viewer[open]) {
+    overflow: hidden;
+}
+.shot-viewer {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    padding: 64px 12px 12px;
+    background: #08090bf5;
+    color: #edf3f6;
+    text-align: center;
+    overscroll-behavior: contain;
+}
+.shot-viewer a {
+    text-decoration: underline;
+}
+.shot-viewer button:focus-visible {
+    outline: 2px solid #3bff9e;
+}
+.shot-close {
+    position: fixed;
+    z-index: 1;
+    top: 8px;
+    right: 16px;
+    min-height: 44px;
+    padding: 0 16px;
+    border: 1px solid #33424b;
+    border-radius: 4px;
+    background: #08090b;
+    font: 14px var(--kn-mono);
+}
+.shot-zoom {
+    cursor: zoom-in;
+}
+.shot-zoom img {
+    max-width: calc(100vw - 48px);
+    max-height: calc(100dvh - 90px);
+}
+.shot-zoom[aria-pressed="true"] {
+    cursor: zoom-out;
+}
+.shot-zoom[aria-pressed="true"] img {
+    max-width: none;
+    max-height: none;
+}
