@@ -23,7 +23,54 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'pull_request_target' }}
 
 jobs:
+  # Only nonempty pull requests confined to the listed docs paths qualify.
+  # Both sides of a rename count. Pushes and release evidence stay unchanged.
+  docs-scope:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 15
+    outputs:
+      docs_only: ${{ steps.classify.outputs.docs_only }}
+    steps:
+      - name: Keep full checks outside pull requests
+        if: github.event_name != 'pull_request'
+        run: echo "Full checks requested."
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'pull_request'
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Check every path in the proposed merge
+        id: classify
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          paths=$(mktemp)
+          trap 'rm -f "$paths"' EXIT
+          git diff --no-ext-diff --no-textconv --name-only --no-renames -z HEAD^1 HEAD > "$paths"
+          [[ -s "$paths" ]] || exit 0
+          while IFS= read -r -d '' file; do
+            case "$file" in
+              docs/.vitepress/* | docs/*.md | docs/public/* | README.md) ;;
+              *) exit 0 ;;
+            esac
+          done < "$paths"
+          echo "docs_only=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: steps.classify.outputs.docs_only == 'true'
+        with:
+          node-version: '24'
+      - name: Build and verify the documentation
+        if: steps.classify.outputs.docs_only == 'true'
+        run: |
+          npm --prefix docs ci --ignore-scripts
+          npm --prefix docs run build
+          npm --prefix docs run check --if-present
+
   test:
+    needs: docs-scope
+    if: ${{ !cancelled() }}
     # Every supported platform runs the suite, because the differences are real:
     # BSD date (macOS) rejects some GNU format flags, and Git Bash (Windows)
     # ships without a zoneinfo database.
@@ -31,7 +78,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ needs.docs-scope.outputs.docs_only == 'true' && 'ubuntu-latest' || matrix.os }}
     timeout-minutes: 15
     defaults:
       run:
@@ -39,7 +86,13 @@ jobs:
         # and on Windows that means Git Bash.
         shell: bash
     steps:
+      - name: Require a successful documentation check or classification
+        env:
+          RESULT: ${{ needs.docs-scope.result }}
+        shell: bash
+        run: test "$RESULT" = success
       - uses: actions/checkout@v7
+        if: needs.docs-scope.outputs.docs_only != 'true'
         with:
           persist-credentials: false
 
@@ -53,7 +106,7 @@ jobs:
       # and a required check that never reports leaves the PR permanently
       # blocked. The guard is keyed on the branch release-please owns.
       - name: Install jq
-        if: ${{ !startsWith(github.head_ref, 'release-please--branches--') }}
+        if: needs.docs-scope.outputs.docs_only != 'true' && (!startsWith(github.head_ref, 'release-please--branches--'))
         run: |
           if command -v jq >/dev/null 2>&1; then
             echo "jq $(jq --version) already present"
@@ -69,7 +122,7 @@ jobs:
         # Recorded on every run because these two facts drive most of what can
         # differ between platforms here. Skipped on a release PR along with
         # the rest of this job's steps; see the note above Install jq.
-        if: ${{ !startsWith(github.head_ref, 'release-please--branches--') }}
+        if: needs.docs-scope.outputs.docs_only != 'true' && (!startsWith(github.head_ref, 'release-please--branches--'))
         run: |
           echo "uname:      $(uname -s)"
           echo "date:       $(date --version 2>/dev/null | head -1 || echo 'BSD/other date')"
@@ -78,7 +131,7 @@ jobs:
           echo "TZ=UTC        -> $(TZ=UTC date '+%H:%M %Z')"
 
       - name: Run tests
-        if: ${{ !startsWith(github.head_ref, 'release-please--branches--') }}
+        if: needs.docs-scope.outputs.docs_only != 'true' && (!startsWith(github.head_ref, 'release-please--branches--'))
         run: bash tests/run.sh
 
       - name: Run tests under bash 3.2
@@ -86,7 +139,7 @@ jobs:
         # there, and this is the only runner that can actually check it, so the
         # claim gets tested rather than asserted. Still skipped on a release
         # PR, same as the rest of this job's steps.
-        if: ${{ runner.os == 'macOS' && !startsWith(github.head_ref, 'release-please--branches--') }}
+        if: needs.docs-scope.outputs.docs_only != 'true' && (runner.os == 'macOS' && !startsWith(github.head_ref, 'release-please--branches--'))
         run: |
           echo "/bin/bash is $(/bin/bash --version | head -1)"
           /bin/bash tests/run.sh
@@ -225,6 +278,8 @@ jobs:
           exit $status
 
   mod:
+    needs: docs-scope
+    if: ${{ !cancelled() && needs.docs-scope.outputs.docs_only != 'true' }}
     name: Hooks module
     runs-on: ubuntu-latest
     timeout-minutes: 10
