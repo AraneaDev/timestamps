@@ -13,7 +13,7 @@ hero:
       link: /panel
 ---
 
-![Example timestamp markers on Claude Code replies](../assets/markers.webp)
+![Three turns in Claude Code with timestamps and the slowest reply highlighted](../assets/timestamps.webp)
 
 ## Read one slow reply
 
@@ -21,7 +21,7 @@ hero:
 
 The reply appeared at **13:22:13**. You waited **134 seconds** for the turn. Bash was the slowest tool at **118 seconds**. The tool time is part of the turn, so adding it again would overstate the wait.
 
-[Read the markers](./timestamps.md) or [enable tool timing](./configuration.md) to include the slowest tool on your replies. [Watch three turns in Claude Code](../assets/timestamps.webp).
+[Read the markers](./timestamps.md) or [enable tool timing](./configuration.md) to include the slowest tool on your replies.
 
 ## Was this command unusually slow?
 
