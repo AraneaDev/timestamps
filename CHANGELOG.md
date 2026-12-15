@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.0](https://github.com/AraneaDev/timestamps/compare/v0.0.45...v1.0.0) (2026-12-15)
+
+
+### Features
+
+* promote Timestamps to its first stable release ([#137](https://github.com/AraneaDev/timestamps/issues/137)) ([5eed1ea](https://github.com/AraneaDev/timestamps/commit/5eed1eaa0274ae5bad0e3db0c88f14da12242941))
+
 ## [0.0.45](https://github.com/AraneaDev/timestamps/compare/v0.0.44...v0.0.45) (2026-12-14)
 
 
