@@ -8,7 +8,7 @@
 
 [Install](#install) · [Documentation](https://timestamps.aranea.dev/) · [Tool page](https://aranea.dev/tools/timestamps)
 
-[![Release](https://img.shields.io/github/v/release/AraneaDev/timestamps?label=release&include_prereleases)](https://github.com/AraneaDev/timestamps/releases)
+[![Release](https://img.shields.io/github/v/release/AraneaDev/timestamps?label=release)](https://github.com/AraneaDev/timestamps/releases)
 [![Tool page](https://img.shields.io/badge/tool%20page-aranea.dev-0b7285)](https://aranea.dev/tools/timestamps)
 [![CI](https://github.com/AraneaDev/timestamps/actions/workflows/ci.yml/badge.svg)](https://github.com/AraneaDev/timestamps/actions/workflows/ci.yml)
 [![Tests](https://img.shields.io/badge/tests-1804%20passing-2b8a3e)](tests/run.sh)
@@ -48,6 +48,10 @@ codex plugin add timestamps@aranea
 ```
 
 Review the hooks when prompted. Codex receives timing notes and records reports. The panel and message timestamps require Claude Code.
+
+## Upgrading from 0.x
+
+Keep your current settings and session history. After updating, start a new session in each client so the new hooks load.
 
 ## Inspect a slow turn
 
