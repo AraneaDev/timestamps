@@ -2,6 +2,6 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "timestamps",
   "version": "0.0.45",
-  "description": "Time awareness for coding agents, in Claude Code and Codex: prompt times, turn durations, notes the agent receives, command durations and session history.",
+  "description": "Track turn durations, slow commands and time between prompts in Claude Code and Codex. Claude Code also shows message timestamps and a session panel.",
   "hooks": "./hooks/codex-hooks.json"
 }

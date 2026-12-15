@@ -2,7 +2,7 @@
   "name": "timestamps",
   "displayName": "Timestamps",
   "version": "0.0.45",
-  "description": "Time awareness for coding agents, in Claude Code and Codex: in Claude Code, stamps every message with the local time and how long the turn took; in both, tells the agent when a turn runs long, a tool call is slow or work resumes after a gap, remembers how long each command usually takes in a project, and reports where a session's time went.",
+  "description": "Track turn durations, slow commands and time between prompts in Claude Code and Codex. Claude Code also shows message timestamps and a session panel.",
   "author": {
     "name": "AraneaDev",
     "url": "https://github.com/AraneaDev"
