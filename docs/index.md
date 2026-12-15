@@ -11,17 +11,22 @@ hero:
     - theme: alt
       text: Explore the panel
       link: /panel
-features:
-  - title: Read a timestamp
-    details: Decode a slow reply, spot a break between prompts and follow the live clock.
-    link: /timestamps
-    linkText: Read the markers
-  - title: Adjust the clock
-    details: Set your timezone, choose a shorter format or change when slow replies stand out.
-    link: /configuration
-    linkText: Change settings
-  - title: Review your week
-    details: Compare time spent waiting for replies across finished sessions and projects.
-    link: /reports
-    linkText: Run a report
 ---
+
+![Example timestamp markers on Claude Code replies](../assets/markers.webp)
+
+## Read one slow reply
+
+`[13:22:13 +2m14s · Bash 1m58s]`
+
+The reply appeared at **13:22:13**. You waited **134 seconds** for the turn. Bash was the slowest tool at **118 seconds**. The tool time is part of the turn, so adding it again would overstate the wait.
+
+[Read the markers](./timestamps.md) or [enable tool timing](./configuration.md) to include the slowest tool on your replies. [Watch three turns in Claude Code](../assets/timestamps.webp).
+
+## Was this command unusually slow?
+
+![The Turns panel shows a selected turn and its tool timings](../assets/pane-turns.webp)
+
+In Claude Code, open `/timestamps`. Press **Ctrl+X**, then **Tab** to focus the panel. Select the turn and press **O** to inspect it. Press **3** to compare earlier runs of the command.
+
+In Codex, use the [reports](./reports.md) to compare finished sessions across projects. The [settings guide](./configuration.md) covers timezone, display format and slow-turn thresholds.
