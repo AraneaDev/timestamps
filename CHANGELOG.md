@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.1](https://github.com/AraneaDev/timestamps/compare/v1.0.0...v1.0.1) (2026-12-21)
+
+
+### Fixes
+
+* draw the marker in plain text and remove the colour settings ([#139](https://github.com/AraneaDev/timestamps/issues/139)) ([f025195](https://github.com/AraneaDev/timestamps/commit/f0251951f3df28fa16b146f14c6a68da9952f151))
+
 ## [1.0.0](https://github.com/AraneaDev/timestamps/compare/v0.0.45...v1.0.0) (2026-12-15)
 
 
