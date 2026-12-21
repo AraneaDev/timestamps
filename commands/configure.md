@@ -1,6 +1,6 @@
 ---
-description: Configure Timestamps (timezone, clock format, colour, elapsed time)
-argument-hint: what to change, e.g. "tokyo", "no colour", "12h no seconds", "off"
+description: Configure Timestamps (timezone, clock format, elapsed time)
+argument-hint: what to change, e.g. "tokyo", "12h no seconds", "off"
 ---
 
 Configure the Timestamps plugin for this user.
@@ -87,9 +87,7 @@ writes before writing them, and write exactly the keys its `set` object lists
 and no others. Presets change several settings at once and the user should not
 have to discover which. `quieter`, `default` and `detailed` all write the same
 five keys, so moving between them never leaves a setting behind from the one
-before. None of them touches `COLOR`: all three would write it to the same
-value, so it carries no residue either way, and leaving it out means a
-deliberate `COLOR=none` survives switching presets. `off` writes `ENABLED`
+before. `off` writes `ENABLED`
 alone, deliberately, so switching back on restores everything else as it was.
 
 `default` is the default marker, not a factory reset. It leaves every other
@@ -103,9 +101,7 @@ acceptable ones are. A bad value is not silently ignored: the plugin replaces
 it with the default and complains at the next session start.
 
 A key's `values` is what to offer; its `aliases`, where it has one, are extra
-spellings the plugin also accepts but does not put in a picker. `grey` and
-`off` are aliases of `gray` and `none`, so write what the user asked for rather
-than telling them their spelling is not a colour.
+spellings the plugin also accepts but does not put in a picker.
 
 Refuse to pin a timezone when `tz_database` is false in the facts file. That
 machine resolves every IANA name to UTC without saying so, which would show a
@@ -132,7 +128,6 @@ Some phrasings and what they mean:
 | --- | --- |
 | "tokyo", "use Japan time" | `TZ=Asia/Tokyo` |
 | "my own time", "local" | `TZ=` (empty) |
-| "no colour", "plain" | `COLOR=none` |
 | "drop the seconds", "shorter" | `DISPLAY_FORMAT=short` |
 | "12 hour" | `DISPLAY_FORMAT=12h` |
 | "off", "stop timestamps" | `ENABLED=off` |
@@ -144,22 +139,15 @@ Some phrasings and what they mean:
 | "don't change my commands' time limits" | `RAISE_LIMIT=off` |
 | "don't tell Claude about stale test runs" | `CHECK_NOTE=off` |
 | "no live clock", "hide the running-tool band" | `LIVE=off` |
-| "highlight slow turns after 30s" | `SLOW_AFTER=30` |
+| "name the slow tool after 30s" | `SLOW_AFTER=30`, with `TOOL_TIMING=on` and `%tool` in `MARKER` |
 | "time my tools" | `TOOL_TIMING=on` |
 | "why was that slow" | `TOOL_TIMING=on`, and explain it names the worst tool in the marker from now on |
-| "make the time gray" | `TIME_COLOR=gray` |
-| "colour the duration cyan" | `ELAPSED_COLOR=cyan` |
 | "no brackets" | `MARKER=%time{ %elapsed}` |
 | "just the clock" | `MARKER=%time` |
 
-Colour is named in words, never drawn. A preview box is markdown and cannot show
-ANSI, so "time gray, duration cyan" is the honest way to report a part colour,
-the same way this command already handles `COLOR`. An empty part colour means it
-follows `COLOR`, which is what "inherit" means in the settings table.
-
-`SLOW_COLOR` still wins over `ELAPSED_COLOR` once a turn passes `SLOW_AFTER`.
-Say so if a user sets `ELAPSED_COLOR` and then asks why a slow turn is a
-different colour.
+The marker is plain text and has no colour setting: Claude Code shows a colour
+code in a message as visible characters. If a user asks for a colour, say so
+and change nothing.
 
 A request that is really the name of a preset is specific too: "quieter",
 "more detail", "off". Apply that preset rather than asking, and name the keys
@@ -172,7 +160,7 @@ Report what changed, from what to what, and that it is already live.
 
 Show them where they are, then offer the presets from `schema.json`.
 
-First render the current settings' clock, in the format and colour they
+First render the current settings' clock, in the format they
 actually produce, so they are looking at the thing rather than at a table.
 Show the clock only, never a duration: elapsed time and tool attribution are
 measured by the hook after a reply finishes, and you are answering
@@ -252,7 +240,7 @@ Do not show a rendered preview of a template you were given. You cannot run the
 renderer, and a preview you reason out is exactly the guess the stored previews
 exist to avoid. Say instead that the next message will show it, which is true:
 settings take effect on the next message, so the real marker appears in their
-own terminal, in real colour, one turn from now.
+own terminal, one turn from now.
 
 ### The presets picker
 
@@ -297,9 +285,8 @@ preset's own settings rather than the current ones:
 - The marker is the clock, in that preset's `DISPLAY_FORMAT`, inside square
   brackets.
 - `ELAPSED=on` adds how long the turn took: `[13:22:13 +2m14s]`.
-- A turn at or past `SLOW_AFTER` seconds has that duration drawn in
-  `SLOW_COLOR`, and with `TOOL_TIMING=on` the tool that took at least half the
-  turn is named after it: `[13:22:13 +2m14s · Bash 1m58s]`.
+- With `TOOL_TIMING=on`, a turn at or past `SLOW_AFTER` seconds names the tool
+  that took at least half of it: `[13:22:13 +2m14s · Bash 1m58s]`.
 - `ENABLED=off` produces no marker at all, so its preview says exactly that,
   in words, rather than showing an empty box.
 - Never put a date in a preview unless `DISPLAY_FORMAT` itself asks for one.
@@ -307,11 +294,7 @@ preset's own settings rather than the current ones:
   crosses midnight, so a dated preview would be promising something the user
   will not see.
 
-Colour cannot be drawn in a preview box, so name it in words: underneath the
-marker in the block above, and in the option's description here. None of the
-three presets sets `COLOR`, so the colour you name there is the current one,
-unchanged by whichever preset the user picks, not something the preset itself
-produces. The terminal wizard makes a point of previews being drawn by the
+The terminal wizard makes a point of previews being drawn by the
 same code as the real marker, and this question inherits that promise, so a
 preview that is a guess is worse than no picker at all.
 
@@ -392,15 +375,6 @@ Read the facts file and the config files, and check them against
 - A value `schema.json` rejects: the plugin is using the default instead.
 - `ENABLED=off`: everything is switched off, which is easy to forget having
   done.
-- The marker has no colour: check which key in `clients` the entry sits under.
-  `cli` is the only one that gets colour, because colour is only emitted for a
-  real terminal session; anything else, such as `claude-vscode` or
-  `claude-desktop`, is a client that does not interpret ANSI, so the plugin
-  sends plain text there on purpose. An `unknown` key almost always means an
-  older Claude Code that predates the variable naming the client, which still
-  gets colour, so look at the terminal itself if colour is missing there. `FORCE_COLOR=1` turns colour on regardless of
-  `entrypoint`; `NO_COLOR` still wins over everything, including
-  `FORCE_COLOR`.
 
 If none of those explain it, stop there rather than inventing a next step. Say
 what you checked and what each answer was, so the user can see the ground you

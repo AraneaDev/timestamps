@@ -113,21 +113,14 @@ if [ "$CT_ELAPSED" = "on" ] && [ -n "$elapsed_secs" ]; then
   elapsed="$(ct_format_elapsed "$elapsed_secs")"
 fi
 
-# Build the marker from MARKER. Each part is painted before it reaches the
-# renderer, which is therefore purely structural and never needs to know a
-# colour name. An absent part is passed as the empty string, which is how a
-# {...} group in the template learns that it should disappear.
-ct_color_seq "$CT_COLOR"; base_start="$_CT_SEQ"
-base_end=""; [ -n "$base_start" ] && base_end=$'\033[0m'
-
-# The duration wears SLOW_COLOR once a turn crosses SLOW_AFTER, whatever
-# ELAPSED_COLOR says. That override is the feature rather than the styling, so
-# the more specific setting wins.
-elapsed_color="$CT_ELAPSED_COLOR"
+# Build the marker from MARKER. An absent part is passed as the empty string,
+# which is how a {...} group in the template learns that it should disappear.
+#
+# Plain text only. Claude Code shows an escape sequence in displayContent as
+# visible characters, so a colour here would garble every message.
 tool_part=""
 if [ -n "$elapsed" ] && [ "$CT_SLOW_AFTER" -gt 0 ] 2>/dev/null && [ -n "$elapsed_secs" ] \
    && [ "$elapsed_secs" -ge "$CT_SLOW_AFTER" ]; then
-  elapsed_color="$CT_SLOW_COLOR"
   # Why it was slow, when that can be answered. Only tool timing collects the
   # data, so this follows TOOL_TIMING rather than adding a key of its own.
   if [ "$CT_TOOL_TIMING" = "on" ] && [ -n "$state_file" ]; then
@@ -137,22 +130,17 @@ if [ -n "$elapsed" ] && [ "$CT_SLOW_AFTER" -gt 0 ] 2>/dev/null && [ -n "$elapsed
   fi
 fi
 
-ct_paint_part "$CT_TIME_COLOR" "$time_part"    "$CT_COLOR"; painted_time="$_CT_PART"
-ct_paint_part "$elapsed_color" "$elapsed"      "$CT_COLOR"; painted_elapsed="$_CT_PART"
-ct_paint_part "$CT_TOOL_COLOR" "$tool_part"    "$CT_COLOR"; painted_tool="$_CT_PART"
-ct_paint_part "$CT_TIME_COLOR" "$date_part"    "$CT_COLOR"; painted_date="$_CT_PART"
-
 ct_render_marker "$CT_MARKER_TEMPLATE" \
-  "$painted_time" "$painted_elapsed" "$painted_tool" "$painted_date"
+  "$time_part" "$elapsed" "$tool_part" "$date_part"
 
 # A MARKER that renders empty -- MARKER=, or MARKER=%elapsed with ELAPSED=off
 # -- passes validation and would otherwise still leave the trailing separator
-# space behind: the prefix becomes an escape, a space, an escape, and every
+# space behind, and every
 # message is indented by one space with no marker to explain it. Emitting no
 # prefix at all when there is nothing to show keeps that space tied to an
 # actual marker rather than being unconditional.
 marker=""
-[ -n "$CT_MARKER" ] && marker="${base_start}${CT_MARKER}${base_end} "
+[ -n "$CT_MARKER" ] && marker="${CT_MARKER} "
 
 # A gap since the previous turn means you stepped away. Marked on its own line
 # above the message, because MessageDisplay can only replace a delta -- there
@@ -164,7 +152,7 @@ marker=""
 divider=""
 if [ -n "$state_file" ]; then
   if gap="$(ct_take_away "$session_id")" && [ -n "$gap" ]; then
-    divider="$(ct_paint "$CT_COLOR" "-- $(ct_humanize_gap "$gap") later --")
+    divider="-- $(ct_humanize_gap "$gap") later --
 "
   fi
   ct_note_message "$session_id" "$now"

@@ -188,12 +188,9 @@ done < <(jq -r '.keys | to_entries[] | select(.value.values) |
 [ "$values_ok" -eq 1 ] && note "every listed value passes its validator"
 
 # An alias is a value the validator accepts that the picker does not offer:
-# ct_is_valid_color takes "off" and "grey" as well as "none" and "gray", and
-# for a while schema.json said neither. commands/configure.md calls the schema
-# the only source of truth about what a key may hold and tells the model to
-# refuse anything it does not accept, so a user asking for grey was told grey
-# is not a colour. Held to the same standard as `values`: listed here means the
-# validator really takes it.
+# commands/configure.md calls the schema the only source of truth about what a
+# key may hold, so an accepted spelling missing here gets refused. Held to the
+# same standard as `values`: listed here means the validator really takes it.
 aliases_ok=1
 # A key whose aliases is not an array makes the extraction below fail mid-stream,
 # and a process substitution discards the exit status of what filled it: the
@@ -352,8 +349,7 @@ echo "show_config displays every key the flag table names"
 # hand. Modelled on the write-config-completeness gate above: extract
 # show_config's own body by its braces, and check that each flag table
 # row's variable is actually referenced somewhere in it. The boundary after
-# the var name rules out CT_ELAPSED matching inside CT_ELAPSED_COLOR, and
-# CT_HISTORY matching inside CT_HISTORY_LIMIT, which a plain substring test
+# the var name rules out CT_HISTORY matching inside CT_HISTORY_LIMIT, which a plain substring test
 # would miss.
 sc_body="$(sed -n '/^show_config() {$/,/^}$/p' hooks/scripts/setup.sh | sed '1d;$d')"
 sc_missing=""
@@ -371,8 +367,8 @@ else
 fi
 
 echo "every flag has a help line in usage()"
-# The help-schema gate above checks that a handful of colour flags' help
-# lines name the right placeholders; it has never checked that a flag has a
+# The help-schema gate above checks that the marker flag's help
+# line names the right placeholders; it has never checked that a flag has a
 # help line at all. A design document for this branch claimed check-docs
 # already covered a new CT_FLAG_TABLE key reaching --help, which is why
 # nobody wrote this gate sooner -- the claim was false. Extract usage()'s
@@ -489,8 +485,7 @@ fi
 
 echo "help text agrees with the schema"
 # setup.sh's usage() is the only description of a setting that check-docs did
-# not read, which is how --time-color came to say it colours %time when it
-# also colours %date. Assert that every marker placeholder a schema key
+# not read, so the two can drift. Assert that every marker placeholder a schema key
 # describes is named by the flag's help line.
 hs_ok=1
 hs_detail=""
@@ -509,10 +504,8 @@ while IFS="$(printf '\t')" read -r flag key; do
     esac
   done
 done <<'EOF'
-time-color	TIME_COLOR
-elapsed-color	ELAPSED_COLOR
-tool-color	TOOL_COLOR
 marker	MARKER
+slow-after	SLOW_AFTER
 EOF
 
 if [ "$hs_ok" -eq 1 ]; then

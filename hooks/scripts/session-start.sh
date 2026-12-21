@@ -229,7 +229,7 @@ fi
 # First run: there is no README in this repo by design, so the config command
 # has to introduce itself or nobody will ever know it exists.
 if [ ! -r "$(ct_config_path)" ]; then
-  _ct_add_note "Timestamps is running with default settings. Run /timestamps:configure to pick a timezone, clock format, and color."
+  _ct_add_note "Timestamps is running with default settings. Run /timestamps:configure to pick a timezone and clock format."
 fi
 
 # What Claude is told. systemMessage above goes to the user; this goes to the

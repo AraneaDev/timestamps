@@ -43,7 +43,7 @@ function world(on: On, flags: Record<string, string> = {}, extraTsv: string[] = 
   on('classic.PermissionRequest', () => ({}) as never)
   // Each tool runs until the test finishes it.
   on('turn.complete', () => ({ text: '' }))
-  on('tool.check', () => ({ decision: 'ask' as const }))
+  on('tool.check', () => ({ decision: 'allow' as const }))
   // How many state writes to refuse, and which: the module's own bookkeeping
   // failing must never stop or repeat the tool.
   const refuse = { from: Infinity, count: 0 }

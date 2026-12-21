@@ -169,8 +169,7 @@ echo "config parsing"
 fresh
 ct_load_config
 is "defaults: display format" "24h" "$CT_DISPLAY_FORMAT"
-# shellcheck disable=SC2153  # CT_COLOR is the library's variable, not a typo for NO_COLOR
-is "defaults: color" "cyan" "$CT_COLOR"
+is "defaults: context format" "24h" "$CT_CONTEXT_FORMAT"
 is "defaults: timezone is machine local" "" "$CT_TZ"
 is "defaults: elapsed on" "on" "$CT_ELAPSED"
 
@@ -179,7 +178,7 @@ cat > "$CLAUDE_TIMESTAMP_CONFIG" <<'CONF'
 TZ=Asia/Tokyo
 
   DISPLAY_FORMAT = short
-COLOR="cyan"
+CONTEXT_FORMAT="12h"
 ELAPSED='off'
 UNKNOWN_KEY=whatever
 malformed line with no equals
@@ -187,9 +186,9 @@ CONF
 ct_load_config
 is "reads a value" "Asia/Tokyo" "$CT_TZ"
 is "trims whitespace around key and value" "short" "$CT_DISPLAY_FORMAT"
-is "strips double quotes" "cyan" "$CT_COLOR"
+is "strips double quotes" "12h" "$CT_CONTEXT_FORMAT"
 is "strips single quotes" "off" "$CT_ELAPSED"
-is "unset key keeps its default" "24h" "$CT_CONTEXT_FORMAT"
+is "unset key keeps its default" "on" "$CT_DATE_ROLLOVER"
 
 # Written literally: this case is about the bytes in the file, so it cannot go
 # through a helper that decides its own line endings.
@@ -197,14 +196,14 @@ printf 'TZ=Europe/Paris\r\nCOLOR=blue\r\n' > "$CLAUDE_TIMESTAMP_CONFIG"
 ct_load_config
 is "tolerates CRLF line endings" "Europe/Paris" "$CT_TZ"
 
-printf 'COLOR=green' > "$CLAUDE_TIMESTAMP_CONFIG"   # deliberately no trailing newline
+printf 'CONTEXT_FORMAT=iso' > "$CLAUDE_TIMESTAMP_CONFIG"   # deliberately no trailing newline
 ct_load_config
-is "reads a final line with no trailing newline" "green" "$CT_COLOR"
+is "reads a final line with no trailing newline" "iso" "$CT_CONTEXT_FORMAT"
 
 # The config file is parsed, never sourced. If it were sourced, this would
 # create the file named in the substitution.
 # shellcheck disable=SC2016  # the literal $(..) is exactly what is being tested
-printf 'COLOR=$(touch %s/pwned)\n' "$WORK" > "$CLAUDE_TIMESTAMP_CONFIG"
+printf 'CONTEXT_FORMAT=$(touch %s/pwned)\n' "$WORK" > "$CLAUDE_TIMESTAMP_CONFIG"
 ct_load_config
 if [ -e "$WORK/pwned" ]; then fail "config file cannot execute code" "no file created" "command ran"; else pass "config file cannot execute code"; fi
 
@@ -213,16 +212,12 @@ is "a path under home is shortened" "~/.claude/x.conf" "$(HOME=/home/someone ct_
 is "a path outside home is left alone" "/etc/x.conf" "$(HOME=/home/someone ct_tilde /etc/x.conf)"
 is "a path merely prefixed by home is left alone" "/home/someone-else/x" "$(HOME=/home/someone ct_tilde /home/someone-else/x)"
 
-fresh 'MARKER=%time' 'TIME_COLOR=cyan' 'ELAPSED_COLOR=green' 'TOOL_COLOR=gray'
+fresh 'MARKER=%time'
 is "config: marker template"  "%time" "$CT_MARKER_TEMPLATE"
-is "config: time colour"      "cyan"  "$CT_TIME_COLOR"
-is "config: elapsed colour"   "green" "$CT_ELAPSED_COLOR"
-is "config: tool colour"      "gray"  "$CT_TOOL_COLOR"
 
 fresh
 is "config: marker defaults to the current layout" \
   '[{%date }%time{ %elapsed}{ · %tool}]' "$CT_MARKER_TEMPLATE"
-is "config: part colours default to inherit" "" "$CT_TIME_COLOR$CT_ELAPSED_COLOR$CT_TOOL_COLOR"
 
 # The renderer writes CT_MARKER. If the config key loaded into the same
 # variable, the first render would destroy the template.
@@ -266,15 +261,10 @@ ENABLED=off
 TZ=Asia/Tokyo
 DISPLAY_FORMAT=short
 CONTEXT_FORMAT=iso
-COLOR=gray
 MARKER=%time
-TIME_COLOR=green
-ELAPSED_COLOR=blue
-TOOL_COLOR=magenta
 ELAPSED=off
 DATE_ROLLOVER=off
 SLOW_AFTER=5
-SLOW_COLOR=red
 IDLE_AFTER=7
 SUMMARY=off
 SUBAGENTS=off
@@ -290,17 +280,12 @@ is "parse: ENABLED"        "off"        "$CT_ENABLED"
 is "parse: TZ"             "Asia/Tokyo" "$CT_TZ"
 is "parse: DISPLAY_FORMAT" "short"      "$CT_DISPLAY_FORMAT"
 is "parse: CONTEXT_FORMAT" "iso"        "$CT_CONTEXT_FORMAT"
-is "parse: COLOR"          "gray"       "$CT_COLOR"
 # The one key whose variable is not its own name, because the renderer already
 # owns CT_MARKER for the rendered result.
 is "parse: MARKER lands in the template variable" "%time" "$CT_MARKER_TEMPLATE"
-is "parse: TIME_COLOR"     "green"      "$CT_TIME_COLOR"
-is "parse: ELAPSED_COLOR"  "blue"       "$CT_ELAPSED_COLOR"
-is "parse: TOOL_COLOR"     "magenta"    "$CT_TOOL_COLOR"
 is "parse: ELAPSED"        "off"        "$CT_ELAPSED"
 is "parse: DATE_ROLLOVER"  "off"        "$CT_DATE_ROLLOVER"
 is "parse: SLOW_AFTER"     "5"          "$CT_SLOW_AFTER"
-is "parse: SLOW_COLOR"     "red"        "$CT_SLOW_COLOR"
 is "parse: IDLE_AFTER"     "7"          "$CT_IDLE_AFTER"
 is "parse: SUMMARY"        "off"        "$CT_SUMMARY"
 is "parse: SUBAGENTS"      "off"        "$CT_SUBAGENTS"
@@ -308,13 +293,13 @@ is "parse: TOOL_TIMING"    "on"         "$CT_TOOL_TIMING"
 is "parse: HISTORY"        "off"        "$CT_HISTORY"
 is "parse: HISTORY_LIMIT"  "9"          "$CT_HISTORY_LIMIT"
 is "parse: INJECT_CONTEXT" "false"      "$CT_INJECT_CONTEXT"
-# Twenty keys in, exactly those twenty variables touched and nothing else. The
-# twenty assertions above say each key reached the right variable; this one
+# Fifteen keys in, exactly those fifteen variables touched and nothing else. The
+# fifteen assertions above say each key reached the right variable; this one
 # says no other CT_* variable moved on the way -- a reader that also wrote the
 # key's own name, or that let MARKER land in CT_MARKER as well as in the
 # template, shows up here as an extra name in the list.
-is "parse: exactly the twenty whitelisted variables are written" \
-  "CT_COLOR CT_CONTEXT_FORMAT CT_DATE_ROLLOVER CT_DISPLAY_FORMAT CT_ELAPSED CT_ELAPSED_COLOR CT_ENABLED CT_HISTORY CT_HISTORY_LIMIT CT_IDLE_AFTER CT_INJECT_CONTEXT CT_MARKER_TEMPLATE CT_SLOW_AFTER CT_SLOW_COLOR CT_SUBAGENTS CT_SUMMARY CT_TIME_COLOR CT_TOOL_COLOR CT_TOOL_TIMING CT_TZ" \
+is "parse: exactly the fifteen whitelisted variables are written" \
+  "CT_CONTEXT_FORMAT CT_DATE_ROLLOVER CT_DISPLAY_FORMAT CT_ELAPSED CT_ENABLED CT_HISTORY CT_HISTORY_LIMIT CT_IDLE_AFTER CT_INJECT_CONTEXT CT_MARKER_TEMPLATE CT_SLOW_AFTER CT_SUBAGENTS CT_SUMMARY CT_TOOL_TIMING CT_TZ" \
   "$(parse_changed "$parse_before" "$parse_after")"
 
 # A value may itself contain '=', so the split is on the first one only.
@@ -324,35 +309,35 @@ _ct_read_config_file "$PARSE"
 is "parse: the value splits on the first = only" "on=off" "$CT_TOOL_TIMING"
 
 fresh
-printf 'COLOR = cyan\nDISPLAY_FORMAT =    \n' > "$PARSE"
+printf 'CONTEXT_FORMAT = 12h\nDISPLAY_FORMAT =    \n' > "$PARSE"
 _ct_read_config_file "$PARSE"
-is "parse: spaces either side of = are trimmed" "cyan" "$CT_COLOR"
+is "parse: spaces either side of = are trimmed" "12h" "$CT_CONTEXT_FORMAT"
 is "parse: a value of only spaces trims to empty" "" "$CT_DISPLAY_FORMAT"
 
 # Quote stripping needs a matched pair. A lone opening quote is part of the
 # value, which is what makes it reach the validator as the nonsense it is
 # rather than being silently repaired into something plausible.
 fresh
-printf 'COLOR="cyan\nTZ=%s\n' "'UTC" > "$PARSE"
+printf 'CONTEXT_FORMAT="12h\nTZ=%s\n' "'UTC" > "$PARSE"
 _ct_read_config_file "$PARSE"
-is "parse: an unmatched double quote stays in the value" '"cyan' "$CT_COLOR"
+is "parse: an unmatched double quote stays in the value" '"12h' "$CT_CONTEXT_FORMAT"
 is "parse: an unmatched single quote stays in the value" "'UTC" "$CT_TZ"
 ct_validate_config
-is "parse: the unmatched quote makes the colour invalid" "cyan" "$CT_COLOR"
+is "parse: the unmatched quote makes the value invalid" "24h" "$CT_CONTEXT_FORMAT"
 contains "parse: and the problem names the value as written" \
-  'COLOR="cyan is not valid' "$CT_CONFIG_PROBLEMS"
+  'CONTEXT_FORMAT="12h is not valid' "$CT_CONFIG_PROBLEMS"
 
 # A matched pair around nothing is how a config file says "empty", which two
-# settings read as opposite answers: no colour name at all is a typo, no part
-# colour means inherit the base one.
+# settings read as opposite answers: no format at all is a typo, no timezone
+# means the machine's own.
 fresh
-printf 'COLOR=""\nTIME_COLOR=%s\n' "''" > "$PARSE"
+printf 'CONTEXT_FORMAT=""\nTZ=%s\n' "''" > "$PARSE"
 _ct_read_config_file "$PARSE"
-is "parse: an empty double-quoted value strips to empty" "" "$CT_COLOR"
-is "parse: an empty single-quoted value strips to empty" "" "$CT_TIME_COLOR"
+is "parse: an empty double-quoted value strips to empty" "" "$CT_CONTEXT_FORMAT"
+is "parse: an empty single-quoted value strips to empty" "" "$CT_TZ"
 ct_validate_config
-is "parse: an empty COLOR is invalid and falls back" "cyan" "$CT_COLOR"
-is "parse: an empty TIME_COLOR means inherit, not invalid" "" "$CT_TIME_COLOR"
+is "parse: an empty CONTEXT_FORMAT is invalid and falls back" "24h" "$CT_CONTEXT_FORMAT"
+is "parse: an empty TZ means machine local, not invalid" "" "$CT_TZ"
 
 # Written literally: this case is about the bytes in the file. One CR-ended
 # line with no newline after it is both awkward shapes at once.
@@ -365,37 +350,37 @@ is "parse: an empty TIME_COLOR means inherit, not invalid" "" "$CT_TIME_COLOR"
 # cover; there is no input that reaches only it, so there is nothing further to
 # assert here.
 fresh
-printf 'COLOR=gray\r' > "$PARSE"
+printf 'CONTEXT_FORMAT=iso\r' > "$PARSE"
 _ct_read_config_file "$PARSE"
-is "parse: a CR-ended final line with no newline is still read" "gray" "$CT_COLOR"
+is "parse: a CR-ended final line with no newline is still read" "iso" "$CT_CONTEXT_FORMAT"
 
 # The =-less guard is the load-bearing half of this one: without it the line
-# "COLOR" parses as key and value both "COLOR" and the setting changes.
+# "CONTEXT_FORMAT" parses as key and value both "CONTEXT_FORMAT" and the setting changes.
 #
 # The leading-'#' guard, measured, is not observable from out here at all. A
 # comment that mentions a setting still carries its '#' into the key -- '#' is
-# not whitespace, so no trim removes it -- and "# COLOR" is not on the
+# not whitespace, so no trim removes it -- and "# CONTEXT_FORMAT" is not on the
 # whitelist. Removing the guard entirely changes nothing this function can be
 # asked about. It stays as a cheap early exit, and this case asserts the
 # outcome the contract names rather than pretending to pin it.
 fresh
-printf '\n   \n# COLOR=banana\nmalformed line with no equals\nCOLOR\n' > "$PARSE"
+printf '\n   \n# CONTEXT_FORMAT=banana\nmalformed line with no equals\nCONTEXT_FORMAT\n' > "$PARSE"
 _ct_read_config_file "$PARSE"
-is "parse: blank, whitespace, comment and =-less lines are skipped" "cyan" "$CT_COLOR"
+is "parse: blank, whitespace, comment and =-less lines are skipped" "24h" "$CT_CONTEXT_FORMAT"
 
 # The comment guard is anchored at the first character, so an indented '#' is
-# not a comment. The line has an '=' in it and is parsed as the key '# COLOR',
+# not a comment. The line has an '=' in it and is parsed as the key '# CONTEXT_FORMAT',
 # which is not on the whitelist, so the setting it mentions is still left
 # alone. Same outcome, different reason, and worth pinning: a reader that
 # matched the key loosely -- on a substring, or after stripping the punctuation
-# out of it -- would set COLOR to banana off a line that is only talking about
+# out of it -- would set CONTEXT_FORMAT to banana off a line that is only talking about
 # it. (A reader that trimmed before testing for '#' would skip the line as a
 # comment and land on the same answer, so that variant is not what this
 # detects; the loose match is.)
 fresh
-printf '   # COLOR=banana\n' > "$PARSE"
+printf '   # CONTEXT_FORMAT=banana\n' > "$PARSE"
 _ct_read_config_file "$PARSE"
-is "parse: an indented comment does not set the key it names" "cyan" "$CT_COLOR"
+is "parse: an indented comment does not set the key it names" "24h" "$CT_CONTEXT_FORMAT"
 
 # An empty key matches no arm of the case statement, so nothing is assigned
 # and nothing new appears.
@@ -404,7 +389,7 @@ parse_before="$(parse_dump)"
 printf '=orphan\n' > "$PARSE"
 _ct_read_config_file "$PARSE"
 is "parse: a line with an empty key changes nothing" \
-  "cyan 24h on" "$CT_COLOR $CT_DISPLAY_FORMAT $CT_ELAPSED"
+  "24h 24h on" "$CT_CONTEXT_FORMAT $CT_DISPLAY_FORMAT $CT_ELAPSED"
 is "parse: a line with an empty key touches no variable at all" \
   "" "$(parse_changed "$parse_before" "$(parse_dump)")"
 
@@ -414,14 +399,14 @@ is "parse: a line with an empty key touches no variable at all" \
 # read the file down to THEME and no further.
 fresh
 parse_before="$(parse_dump)"
-printf 'COLOR=gray\nUNKNOWN_KEY=whatever\nTHEME=x\nELAPSED=off\n' > "$PARSE"
+printf 'CONTEXT_FORMAT=iso\nUNKNOWN_KEY=whatever\nTHEME=x\nELAPSED=off\n' > "$PARSE"
 _ct_read_config_file "$PARSE"
-is "parse: an unknown key leaves the key before it alone" "gray" "$CT_COLOR"
+is "parse: an unknown key leaves the key before it alone" "iso" "$CT_CONTEXT_FORMAT"
 is "parse: an unknown key leaves the key after it alone"  "off"  "$CT_ELAPSED"
 # Ignored means ignored, not stored under a name nobody reads. A reader that
 # assigned by name would leave CT_UNKNOWN_KEY and CT_THEME behind here.
 is "parse: an unknown key is not stored under a variable of its own" \
-  "CT_COLOR CT_ELAPSED" "$(parse_changed "$parse_before" "$(parse_dump)")"
+  "CT_CONTEXT_FORMAT CT_ELAPSED" "$(parse_changed "$parse_before" "$(parse_dump)")"
 
 # Parsed, never sourced. The ct_load_config case above proves no file gets
 # created; these prove what was stored instead, which is the other half of the
@@ -449,11 +434,11 @@ rm -rf "$WORK/victim"
 # and the project layer is only worth having if the second call overrides the
 # keys it names and nothing else.
 fresh
-printf 'COLOR=cyan\nTZ=Asia/Tokyo\nELAPSED=off\n' > "$PARSE"
-printf 'COLOR=green\n' > "$WORK/parse-over.conf"
+printf 'CONTEXT_FORMAT=12h\nTZ=Asia/Tokyo\nELAPSED=off\n' > "$PARSE"
+printf 'CONTEXT_FORMAT=iso\n' > "$WORK/parse-over.conf"
 _ct_read_config_file "$PARSE"
 _ct_read_config_file "$WORK/parse-over.conf"
-is "parse: a second file overrides the key it sets" "green" "$CT_COLOR"
+is "parse: a second file overrides the key it sets" "iso" "$CT_CONTEXT_FORMAT"
 is "parse: a second file leaves a key it does not set" "Asia/Tokyo" "$CT_TZ"
 is "parse: including one already moved off its default" "off" "$CT_ELAPSED"
 
@@ -587,13 +572,6 @@ if [ -e "$base" ] || [ -e "$base.turns" ] || [ -e "$base.wait" ]; then
 else
   pass "clearing a session removes all of its state"
 fi
-
-echo
-echo "painting"
-
-is "paint with no colour returns the text" "hi" "$(ct_paint none hi)"
-contains "paint wraps in the colour" "[33m" "$(ct_paint yellow hi)"
-contains "paint resets afterwards" "[0m" "$(ct_paint yellow hi)"
 
 echo
 echo "state files"
@@ -762,203 +740,6 @@ else
 fi
 
 echo
-echo "color"
-
-contains "dim emits an ANSI sequence" "[2m" "$(ct_color_start dim)"
-is "none emits nothing" "" "$(ct_color_start none)"
-is "unknown color emits nothing" "" "$(ct_color_start banana)"
-is "no reset when there was no color" "" "$(ct_color_end none)"
-contains "reset follows a real color" "[0m" "$(ct_color_end dim)"
-is "NO_COLOR disables color" "" "$(NO_COLOR=1 ct_color_start dim)"
-
-ct_color_seq dim
-is "color seq: dim"            "$(printf '\033[2m')" "$_CT_SEQ"
-ct_color_seq cyan
-is "color seq: cyan"           "$(printf '\033[36m')" "$_CT_SEQ"
-ct_color_seq none
-is "color seq: none is empty"  "" "$_CT_SEQ"
-ct_color_seq banana
-is "color seq: unknown is empty" "" "$_CT_SEQ"
-ct_color_seq ""
-is "color seq: empty is empty" "" "$_CT_SEQ"
-
-# NO_COLOR wins over any named colour, the same way it does for ct_color_start.
-if ( NO_COLOR=1; ct_color_seq cyan; [ -z "$_CT_SEQ" ] ); then
-  pass "color seq: NO_COLOR silences it"
-else
-  fail "color seq: NO_COLOR silences it" "empty" "non-empty"
-fi
-
-# ct_color_start must keep behaving exactly as before, now that it shares a table.
-is "color start still works"   "$(printf '\033[36m')" "$(ct_color_start cyan)"
-is "color start: none is empty" "" "$(ct_color_start none)"
-
-# Painting one part restores the base colour afterwards, so literal text that
-# follows is not left wearing the part's colour.
-ct_paint_part cyan "13:22" dim
-is "paint part: wraps and restores" \
-  "$(printf '\033[36m13:22\033[0m\033[2m')" "$_CT_PART"
-
-ct_paint_part none "13:22" dim
-is "paint part: no colour leaves text bare" "13:22" "$_CT_PART"
-
-ct_paint_part cyan "" dim
-is "paint part: an empty part stays empty" "" "$_CT_PART"
-
-ct_paint_part cyan "x" ""
-is "paint part: an empty base restores nothing" \
-  "$(printf '\033[36mx\033[0m')" "$_CT_PART"
-
-# Both helpers must always return 0: the real hook runs under set -e, where a
-# stray non-zero return in an unmatched branch would abort the marker render.
-asserts "color seq returns 0 for a known colour"   ct_color_seq cyan
-asserts "color seq returns 0 for an unknown colour" ct_color_seq banana
-asserts "color seq returns 0 for an empty colour"  ct_color_seq ""
-asserts "paint part returns 0 with text"           ct_paint_part cyan "x" dim
-asserts "paint part returns 0 with empty text"     ct_paint_part cyan "" dim
-asserts "paint part returns 0 with an empty base"  ct_paint_part cyan "x" ""
-
-if ( NO_COLOR=1; ct_color_seq cyan ); then
-  pass "color seq returns 0 under NO_COLOR"
-else
-  fail "color seq returns 0 under NO_COLOR" "exit 0" "non-zero exit"
-fi
-
-# CLAUDE_CODE_ENTRYPOINT is set by Claude Code and inherited by every hook, as
-# any child process would inherit it. A client that does not render ANSI (the
-# VS Code extension is CLAUDE_CODE_ENTRYPOINT=claude-vscode) must get plain
-# text, or the marker shows as literal "[2m...[0m" on screen. Only "cli" and
-# unset earn colour; every other value, including ones invented after this was
-# written, gets plain text. Each case below sets the variables in a subshell
-# so they cannot leak into later tests and silently disable colour for the
-# rest of the suite -- exactly the hazard NO_COLOR's tests already guard
-# against above.
-
-if ( unset CLAUDE_CODE_ENTRYPOINT
-     ct_color_seq dim; [ -n "$_CT_SEQ" ] ); then
-  pass "entrypoint unset: color seq gets colour"
-else
-  fail "entrypoint unset: color seq gets colour" "non-empty" "empty"
-fi
-if ( unset CLAUDE_CODE_ENTRYPOINT
-     ct_paint_part dim "13:22" ""; [ "$_CT_PART" != "13:22" ] ); then
-  pass "entrypoint unset: paint part gets colour"
-else
-  fail "entrypoint unset: paint part gets colour" "coloured" "plain"
-fi
-
-if ( CLAUDE_CODE_ENTRYPOINT=cli
-     ct_color_seq dim; [ -n "$_CT_SEQ" ] ); then
-  pass "entrypoint cli: color seq gets colour"
-else
-  fail "entrypoint cli: color seq gets colour" "non-empty" "empty"
-fi
-if ( CLAUDE_CODE_ENTRYPOINT=cli
-     ct_paint_part dim "13:22" ""; [ "$_CT_PART" != "13:22" ] ); then
-  pass "entrypoint cli: paint part gets colour"
-else
-  fail "entrypoint cli: paint part gets colour" "coloured" "plain"
-fi
-
-if ( CLAUDE_CODE_ENTRYPOINT=claude-vscode
-     ct_color_seq dim; [ -z "$_CT_SEQ" ] ); then
-  pass "entrypoint claude-vscode: color seq gets no colour"
-else
-  fail "entrypoint claude-vscode: color seq gets no colour" "empty" "non-empty"
-fi
-if ( CLAUDE_CODE_ENTRYPOINT=claude-vscode
-     ct_paint_part dim "13:22" ""; [ "$_CT_PART" = "13:22" ] ); then
-  pass "entrypoint claude-vscode: paint part gets no colour"
-else
-  fail "entrypoint claude-vscode: paint part gets no colour" "13:22" "coloured"
-fi
-
-if ( CLAUDE_CODE_ENTRYPOINT=sdk-cli
-     ct_color_seq dim; [ -z "$_CT_SEQ" ] ); then
-  pass "entrypoint sdk-cli: color seq gets no colour"
-else
-  fail "entrypoint sdk-cli: color seq gets no colour" "empty" "non-empty"
-fi
-if ( CLAUDE_CODE_ENTRYPOINT=sdk-cli
-     ct_paint_part dim "13:22" ""; [ "$_CT_PART" = "13:22" ] ); then
-  pass "entrypoint sdk-cli: paint part gets no colour"
-else
-  fail "entrypoint sdk-cli: paint part gets no colour" "13:22" "coloured"
-fi
-
-if ( CLAUDE_CODE_ENTRYPOINT=something-invented-later
-     ct_color_seq dim; [ -z "$_CT_SEQ" ] ); then
-  pass "unknown future entrypoint: color seq gets no colour"
-else
-  fail "unknown future entrypoint: color seq gets no colour" "empty" "non-empty"
-fi
-if ( CLAUDE_CODE_ENTRYPOINT=something-invented-later
-     ct_paint_part dim "13:22" ""; [ "$_CT_PART" = "13:22" ] ); then
-  pass "unknown future entrypoint: paint part gets no colour"
-else
-  fail "unknown future entrypoint: paint part gets no colour" "13:22" "coloured"
-fi
-
-# Set-but-empty is not the same signal as unset: something touched the
-# variable and produced a non-cli result, so it must fall through to no
-# colour rather than being read as "never set" and defaulting to cli. This is
-# exactly what distinguishes the guard's single-dash expansion
-# (${CLAUDE_CODE_ENTRYPOINT-cli}) from :-, which would collapse the two cases.
-if ( CLAUDE_CODE_ENTRYPOINT=""
-     ct_color_seq dim; [ -z "$_CT_SEQ" ] ); then
-  pass "entrypoint set to empty string: color seq gets no colour"
-else
-  fail "entrypoint set to empty string: color seq gets no colour" "empty" "non-empty"
-fi
-if ( CLAUDE_CODE_ENTRYPOINT=""
-     ct_paint_part dim "13:22" ""; [ "$_CT_PART" = "13:22" ] ); then
-  pass "entrypoint set to empty string: paint part gets no colour"
-else
-  fail "entrypoint set to empty string: paint part gets no colour" "13:22" "coloured"
-fi
-
-if ( NO_COLOR=1 CLAUDE_CODE_ENTRYPOINT=cli
-     ct_color_seq dim; [ -z "$_CT_SEQ" ] ); then
-  pass "NO_COLOR beats a cli entrypoint: color seq gets no colour"
-else
-  fail "NO_COLOR beats a cli entrypoint: color seq gets no colour" "empty" "non-empty"
-fi
-if ( NO_COLOR=1 CLAUDE_CODE_ENTRYPOINT=cli
-     ct_paint_part dim "13:22" ""; [ "$_CT_PART" = "13:22" ] ); then
-  pass "NO_COLOR beats a cli entrypoint: paint part gets no colour"
-else
-  fail "NO_COLOR beats a cli entrypoint: paint part gets no colour" "13:22" "coloured"
-fi
-
-if ( FORCE_COLOR=1 CLAUDE_CODE_ENTRYPOINT=claude-vscode
-     ct_color_seq dim; [ -n "$_CT_SEQ" ] ); then
-  pass "FORCE_COLOR beats a non-cli entrypoint: color seq gets colour"
-else
-  fail "FORCE_COLOR beats a non-cli entrypoint: color seq gets colour" "non-empty" "empty"
-fi
-# shellcheck disable=SC2034  # read by ct_paint_part inside the subshell, not here
-if ( FORCE_COLOR=1 CLAUDE_CODE_ENTRYPOINT=claude-vscode
-     ct_paint_part dim "13:22" ""; [ "$_CT_PART" != "13:22" ] ); then
-  pass "FORCE_COLOR beats a non-cli entrypoint: paint part gets colour"
-else
-  fail "FORCE_COLOR beats a non-cli entrypoint: paint part gets colour" "coloured" "plain"
-fi
-
-if ( NO_COLOR=1 FORCE_COLOR=1
-     ct_color_seq dim; [ -z "$_CT_SEQ" ] ); then
-  pass "NO_COLOR beats FORCE_COLOR: color seq gets no colour"
-else
-  fail "NO_COLOR beats FORCE_COLOR: color seq gets no colour" "empty" "non-empty"
-fi
-# shellcheck disable=SC2034  # read by ct_paint_part inside the subshell, not here
-if ( NO_COLOR=1 FORCE_COLOR=1
-     ct_paint_part dim "13:22" ""; [ "$_CT_PART" = "13:22" ] ); then
-  pass "NO_COLOR beats FORCE_COLOR: paint part gets no colour"
-else
-  fail "NO_COLOR beats FORCE_COLOR: paint part gets no colour" "13:22" "coloured"
-fi
-
-echo
 echo "hooks"
 
 if command -v jq >/dev/null 2>&1; then
@@ -1062,12 +843,12 @@ if command -v jq >/dev/null 2>&1; then
   # A MARKER that renders empty -- here MARKER=%elapsed with ELAPSED=off --
   # passes validation, so nothing before this fix stopped a bare leading
   # space from being sent ahead of the delta on every message.
-  fresh 'MARKER=%elapsed' 'ELAPSED=off' 'COLOR=none' 'IDLE_AFTER=0' 'DATE_ROLLOVER=off'
+  fresh 'MARKER=%elapsed' 'ELAPSED=off' 'IDLE_AFTER=0' 'DATE_ROLLOVER=off'
   out="$(printf '{"session_id":"test-session","index":0,"delta":"x"}' | bash "$SCRIPTS/message-display.sh" | jq -r '.hookSpecificOutput.displayContent')"
   is "an empty marker leaves no bare leading space" "x" "$out"
 
   # Date rollover: a stale date on file means the session crossed midnight.
-  fresh 'COLOR=none' 'ELAPSED=off'
+  fresh 'ELAPSED=off'
   printf '2000-01-01' > "$(ct_state_dir)/test-session.date"
   out="$(printf '{"session_id":"test-session","index":0,"delta":"x"}' | bash "$SCRIPTS/message-display.sh" | jq -r '.hookSpecificOutput.displayContent')"
   contains "date rollover adds the date after midnight" "$(date '+%b %d')" "$out"
@@ -1078,40 +859,43 @@ if command -v jq >/dev/null 2>&1; then
   out="$(printf '{"session_id":"test-session","index":0,"delta":"x"}' | bash "$SCRIPTS/message-display.sh" | jq -r '.hookSpecificOutput.displayContent')"
   lacks "date is not repeated on the same day" "$(date '+%b')" "$out"
 
-  fresh 'COLOR=none' 'ELAPSED=off' 'DATE_ROLLOVER=off'
+  fresh 'ELAPSED=off' 'DATE_ROLLOVER=off'
   printf '2000-01-01' > "$(ct_state_dir)/test-session.date"
   out="$(printf '{"session_id":"test-session","index":0,"delta":"x"}' | bash "$SCRIPTS/message-display.sh" | jq -r '.hookSpecificOutput.displayContent')"
   lacks "DATE_ROLLOVER=off suppresses the date" "$(date '+%b')" "$out"
 
-  # %date is painted with TIME_COLOR, since the date is part of the clock --
-  # not documented, not in schema.json, and not asserted anywhere before this,
-  # so a previous review could (and did) replace the paint call with plain
-  # COLOR and still see the whole suite report green.
-  fresh 'COLOR=none' 'ELAPSED=off' 'TIME_COLOR=cyan' 'MARKER=%date' 'DATE_ROLLOVER=on'
+  # Naming the slow tool waits for SLOW_AFTER. The turn is 63 minutes and one
+  # tool took nearly all of it, so only the threshold decides.
+  slow_marker() {
+    fresh "SLOW_AFTER=$1" 'TOOL_TIMING=on' 'IDLE_AFTER=0' 'DATE_ROLLOVER=off'
+    printf '%s' "$(( $(date +%s) - 3780 ))" > "$(ct_state_dir)/test-session"
+    printf 'Bash 3700.000 ok\n' > "$(ct_state_dir)/test-session.turntools"
+    printf '{"session_id":"test-session","index":0,"delta":"x"}' | bash "$SCRIPTS/message-display.sh" | jq -r '.hookSpecificOutput.displayContent'
+  }
+  contains "a slow turn names the tool" "Bash" "$(slow_marker 60)"
+  lacks "SLOW_AFTER=0 never names it" "Bash" "$(slow_marker 0)"
+  lacks "a turn under the threshold does not name it" "Bash" "$(slow_marker 99999)"
+
+  # Claude Code prints an escape sequence in displayContent as visible
+  # characters. Everything the marker can draw is on here: a slow turn, its
+  # tool, the date and the idle divider, in a terminal, with a config file and
+  # an environment that both ask for colour.
+  fresh 'COLOR=cyan' 'TIME_COLOR=green' 'ELAPSED_COLOR=blue' 'TOOL_COLOR=red' 'SLOW_COLOR=yellow' \
+        'SLOW_AFTER=60' 'TOOL_TIMING=on' 'IDLE_AFTER=60' 'DATE_ROLLOVER=on'
+  is "colour settings from 1.0.0 are not a config problem" "" "$CT_CONFIG_PROBLEMS"
+  printf '%s' "$(( $(date +%s) - 3780 ))" > "$(ct_state_dir)/test-session"
+  printf 'Bash 3700.000 ok\n' > "$(ct_state_dir)/test-session.turntools"
   printf '2000-01-01' > "$(ct_state_dir)/test-session.date"
-  out="$(printf '{"session_id":"test-session","index":0,"delta":"x"}' | bash "$SCRIPTS/message-display.sh" | jq -r '.hookSpecificOutput.displayContent')"
-  contains "%date is painted in TIME_COLOR" "[36m" "$out"
-
-  # Slow-turn colouring: the duration alone is painted, the rest is not.
-  fresh 'COLOR=none' 'SLOW_AFTER=60' 'SLOW_COLOR=cyan' 'IDLE_AFTER=0' 'DATE_ROLLOVER=off'
-  printf '%s' "$(( $(date +%s) - 3780 ))" > "$(ct_state_dir)/test-session"
-  out="$(printf '{"session_id":"test-session","index":0,"delta":"x"}' | bash "$SCRIPTS/message-display.sh" | jq -r '.hookSpecificOutput.displayContent')"
-  contains "a slow turn paints the duration" "[36m" "$out"
-
-  fresh 'COLOR=none' 'SLOW_AFTER=0' 'IDLE_AFTER=0' 'DATE_ROLLOVER=off'
-  printf '%s' "$(( $(date +%s) - 3780 ))" > "$(ct_state_dir)/test-session"
-  out="$(printf '{"session_id":"test-session","index":0,"delta":"x"}' | bash "$SCRIPTS/message-display.sh" | jq -r '.hookSpecificOutput.displayContent')"
-  lacks "SLOW_AFTER=0 leaves the duration unpainted" "[36m" "$out"
-
-  fresh 'COLOR=none' 'SLOW_AFTER=99999' 'IDLE_AFTER=0' 'DATE_ROLLOVER=off'
-  printf '%s' "$(( $(date +%s) - 3780 ))" > "$(ct_state_dir)/test-session"
-  out="$(printf '{"session_id":"test-session","index":0,"delta":"x"}' | bash "$SCRIPTS/message-display.sh" | jq -r '.hookSpecificOutput.displayContent')"
-  lacks "a turn under the threshold is unpainted" "[36m" "$out"
+  printf '7200' > "$(ct_state_dir)/test-session.away"
+  out="$(printf '{"session_id":"test-session","index":0,"delta":"x"}' | FORCE_COLOR=1 CLAUDE_CODE_ENTRYPOINT=cli bash "$SCRIPTS/message-display.sh" | jq -r '.hookSpecificOutput.displayContent')"
+  contains "plain marker: the divider is drawn" "later --" "$out"
+  contains "plain marker: the tool is drawn" "Bash" "$out"
+  lacks "plain marker: and there is no escape sequence in any of it" "$(printf '\033')" "$out"
 
   # Idle divider. message-display.sh only draws and clears a staged gap now;
   # the measurement and the IDLE_AFTER gate live in ct_record_away, exercised
   # separately under "counting time away and failures".
-  fresh 'COLOR=none' 'ELAPSED=off' 'DATE_ROLLOVER=off'
+  fresh 'ELAPSED=off' 'DATE_ROLLOVER=off'
   printf '7200' > "$(ct_state_dir)/test-session.away"
   out="$(printf '{"session_id":"test-session","index":0,"delta":"x"}' | bash "$SCRIPTS/message-display.sh" | jq -r '.hookSpecificOutput.displayContent')"
   contains "an idle gap is marked" "2h later" "$out"
@@ -1121,17 +905,17 @@ if command -v jq >/dev/null 2>&1; then
   lacks "a fresh gap is not marked" "later" "$out"
 
   # No gap staged at all: nothing to draw.
-  fresh 'COLOR=none' 'ELAPSED=off' 'DATE_ROLLOVER=off'
+  fresh 'ELAPSED=off' 'DATE_ROLLOVER=off'
   out="$(printf '{"session_id":"test-session","index":0,"delta":"x"}' | bash "$SCRIPTS/message-display.sh" | jq -r '.hookSpecificOutput.displayContent')"
   lacks "no staged gap means no marker" "later" "$out"
 
   # Subagents.
-  fresh 'COLOR=none' 'SUBAGENTS=off' 'IDLE_AFTER=0'
+  fresh 'SUBAGENTS=off' 'IDLE_AFTER=0'
   out="$(printf '{"session_id":"test-session","index":0,"delta":"x","agent_id":"sub-1"}' | bash "$SCRIPTS/message-display.sh")"
   is "SUBAGENTS=off skips subagent messages" "" "$out"
   out="$(printf '{"session_id":"test-session","index":0,"delta":"x"}' | bash "$SCRIPTS/message-display.sh")"
   contains "SUBAGENTS=off still stamps the main conversation" "displayContent" "$out"
-  fresh 'COLOR=none' 'SUBAGENTS=on' 'IDLE_AFTER=0'
+  fresh 'SUBAGENTS=on' 'IDLE_AFTER=0'
   out="$(printf '{"session_id":"test-session","index":0,"delta":"x","agent_id":"sub-1"}' | bash "$SCRIPTS/message-display.sh")"
   contains "SUBAGENTS=on stamps subagent messages" "displayContent" "$out"
 
@@ -1514,7 +1298,7 @@ if command -v jq >/dev/null 2>&1; then
 
   # Everything optional is off so this asserts only on the time rendering
   # itself, independent of state left behind by earlier cases.
-  fresh 'COLOR=none' 'DISPLAY_FORMAT=short' 'TZ=UTC' 'ELAPSED=off' 'DATE_ROLLOVER=off' 'IDLE_AFTER=0'
+  fresh 'DISPLAY_FORMAT=short' 'TZ=UTC' 'ELAPSED=off' 'DATE_ROLLOVER=off' 'IDLE_AFTER=0'
   # Bracketed by two readings of the clock and accepting either, so a minute
   # boundary crossed mid-test cannot fail it.
   before="[$(TZ=UTC date '+%H:%M')] x"
@@ -1552,13 +1336,13 @@ if command -v jq >/dev/null 2>&1; then
   # triggers two of them at once.
   SS="$WORK/sessionstart"
   rm -rf "$SS"; mkdir -p "$SS/proj/.claude"
-  printf 'COLOR=banana\nSLOW_AFTER=soon\n' > "$SS/proj/.claude/claude-timestamp.conf"
+  printf 'CONTEXT_FORMAT=banana\nSLOW_AFTER=soon\n' > "$SS/proj/.claude/claude-timestamp.conf"
   out="$( unset CLAUDE_TIMESTAMP_CONFIG
           HOME="$SS"
           export HOME
           printf '{"cwd":"%s/proj"}' "$SS" | bash "$SCRIPTS/session-start.sh" )"
   is "session start: emits exactly one JSON object" "1" "$(printf '%s' "$out" | jq -s 'length')"
-  contains "session start: the object mentions the bad colour" "COLOR=banana" "$out"
+  contains "session start: the object mentions the bad format" "CONTEXT_FORMAT=banana" "$out"
   contains "session start: and the first-run pointer"          "/timestamps:configure"  "$out"
 else
   echo "  skip jq not installed, hook tests not run"
@@ -1596,23 +1380,23 @@ is "the shim prints nothing on stderr"                  "" "$(cat "$WORK/shim.er
 echo
 echo "setup"
 
-fresh 'COLOR=dim' 'TZ=UTC'
-bash "$SCRIPTS/setup.sh" --color=cyan >/dev/null
+fresh 'CONTEXT_FORMAT=short' 'TZ=UTC'
+bash "$SCRIPTS/setup.sh" --context=12h >/dev/null
 ct_load_config
-is "a flag changes its own setting" "cyan" "$CT_COLOR"
+is "a flag changes its own setting" "12h" "$CT_CONTEXT_FORMAT"
 is "a flag leaves other settings alone" "UTC" "$CT_TZ"
 
 bash "$SCRIPTS/setup.sh" --tz=local >/dev/null
 ct_load_config
 is "--tz=local clears the pinned timezone" "" "$CT_TZ"
 
-refutes "rejects an unknown color" bash "$SCRIPTS/setup.sh" --color=banana
+refutes "rejects an unknown format" bash "$SCRIPTS/setup.sh" --context=banana
 refutes "rejects an unknown timezone" bash "$SCRIPTS/setup.sh" --tz=Mars/Olympus
 refutes "rejects a non on/off elapsed value" bash "$SCRIPTS/setup.sh" --elapsed=maybe
 refutes "rejects an unknown flag" bash "$SCRIPTS/setup.sh" --nonsense
 contains "--show prints the config path" "$(ct_tilde "$CLAUDE_TIMESTAMP_CONFIG")" "$(bash "$SCRIPTS/setup.sh" --show)"
 
-# doctor() gained marker and part-colour rows when MARKER was added; --show is
+# doctor() gained marker rows when MARKER was added; --show is
 # a second surface that also claims to list every setting, and was left behind.
 fresh 'MARKER=%time{ %elapsed}'
 contains "--show mentions the marker template" '%time{ %elapsed}' "$(bash "$SCRIPTS/setup.sh" --show)"
@@ -1630,16 +1414,14 @@ ct_load_config
 is "--date-rollover is accepted" "off" "$CT_DATE_ROLLOVER"
 refutes "rejects a non on/off date-rollover value" bash "$SCRIPTS/setup.sh" --date-rollover=sometimes
 
-bash "$SCRIPTS/setup.sh" --slow-after=90 --slow-color=cyan --idle-after=600 --summary=off --subagents=off >/dev/null
+bash "$SCRIPTS/setup.sh" --slow-after=90 --idle-after=600 --summary=off --subagents=off >/dev/null
 ct_load_config
 is "--slow-after is accepted"  "90"    "$CT_SLOW_AFTER"
-is "--slow-color is accepted"  "cyan"  "$CT_SLOW_COLOR"
 is "--idle-after is accepted"  "600"   "$CT_IDLE_AFTER"
 is "--summary is accepted"     "off"   "$CT_SUMMARY"
 is "--subagents is accepted"   "off"   "$CT_SUBAGENTS"
 refutes "rejects a non-numeric slow-after" bash "$SCRIPTS/setup.sh" --slow-after=soon
 refutes "rejects a non-numeric idle-after" bash "$SCRIPTS/setup.sh" --idle-after=later
-refutes "rejects an unknown slow colour"   bash "$SCRIPTS/setup.sh" --slow-color=banana
 bash "$SCRIPTS/setup.sh" --tool-timing=on >/dev/null
 ct_load_config
 is "--tool-timing is accepted" "on" "$CT_TOOL_TIMING"
@@ -1677,7 +1459,7 @@ is "a rejected format cannot smuggle a second setting into the file" "on" "$CT_E
 # to be wrong, so flag twenty-one is covered the day it is added.
 fresh 'ENABLED=on'
 flag_table="$(sed -n '/^CT_FLAG_TABLE="$/,/^"$/p' "$SCRIPTS/setup.sh" | sed '1d;$d')"
-is "every setting has a flag in the table" "28" \
+is "every setting has a flag in the table" "23" \
   "$(printf '%s\n' "$flag_table" | grep -c '^[a-z]')"
 # shellcheck disable=SC2034  # t_rest is read to consume the rest of the row
 while read -r t_flag t_rest; do
@@ -1723,7 +1505,7 @@ ct_load_config
 is "config: a marker starting with a quote character survives the round trip" "'twas the night" "$CT_MARKER_TEMPLATE"
 
 fresh
-bash "$SCRIPTS/setup.sh" --color=cyan >/dev/null
+bash "$SCRIPTS/setup.sh" --context=12h >/dev/null
 is "config: an unremarkable marker still writes unquoted" "1" \
   "$(grep -c '^MARKER=\[' "$CLAUDE_TIMESTAMP_CONFIG")"
 
@@ -1731,41 +1513,32 @@ is "config: an unremarkable marker still writes unquoted" "1" \
 # on every displayed message, so a writer that truncates in place can be caught
 # mid-write: the reader sees a partial file, silently falls back to defaults
 # for the keys not yet written, and draws one message in the wrong timezone or
-# colour. A reader that opened the file before the write stands in for that
+# format. A reader that opened the file before the write stands in for that
 # race deterministically -- with a truncate-in-place writer its descriptor is
 # emptied under it, and with a rename it keeps the complete previous file.
-fresh 'COLOR=cyan'
+fresh 'CONTEXT_FORMAT=12h'
 exec 9< "$CLAUDE_TIMESTAMP_CONFIG"
-bash "$SCRIPTS/setup.sh" --color=red >/dev/null
+bash "$SCRIPTS/setup.sh" --context=short >/dev/null
 opened="$(cat <&9)"
 exec 9<&-
-contains "config: a write never truncates a file already being read" "COLOR=cyan" "$opened"
+contains "config: a write never truncates a file already being read" "CONTEXT_FORMAT=12h" "$opened"
 ct_load_config
-is "config: and the new value did land" "red" "$CT_COLOR"
+is "config: and the new value did land" "short" "$CT_CONTEXT_FORMAT"
 
 fresh
-bash "$SCRIPTS/setup.sh" --time-color=cyan --elapsed-color=green --tool-color=gray >/dev/null
+# The colour flags 1.0.0 had are answered and ignored, so a script that still
+# names one keeps working, and naming nothing else writes nothing.
+for flag in color time-color elapsed-color tool-color slow-color; do
+  printf 'COLOR=cyan\nELAPSED=off\n' > "$CLAUDE_TIMESTAMP_CONFIG"
+  out="$(bash "$SCRIPTS/setup.sh" "--$flag=red" 2>&1 >/dev/null)" && rc=0 || rc=$?
+  is "setup: --$flag still succeeds" "0" "$rc"
+  contains "setup: --$flag says it was ignored" "--$flag no longer exists" "$out"
+  is "setup: --$flag alone leaves the config file as it was" "COLOR=cyan|ELAPSED=off|" \
+    "$(tr '\n' '|' < "$CLAUDE_TIMESTAMP_CONFIG")"
+done
+bash "$SCRIPTS/setup.sh" --color=red --slow-after=45 >/dev/null 2>&1
 ct_load_config
-is "setup: writes the time colour"    "cyan"  "$CT_TIME_COLOR"
-is "setup: writes the elapsed colour" "green" "$CT_ELAPSED_COLOR"
-is "setup: writes the tool colour"    "gray"  "$CT_TOOL_COLOR"
-
-# A part colour is empty by default and that emptiness is meaningful --
-# "inherit COLOR" -- so the CLI needs a way to set it back once it has been
-# pointed at a real colour, the same way --tz=local resets TZ.
-bash "$SCRIPTS/setup.sh" --time-color=inherit >/dev/null
-ct_load_config
-is "setup: --time-color=inherit clears the time colour" "" "$CT_TIME_COLOR"
-
-# A bare --time-color= is ambiguous with "not named on the command line" (both
-# split to an empty string), so it is rejected rather than silently doing
-# nothing -- the same silent-success class this fix exists to close.
-bash "$SCRIPTS/setup.sh" --time-color=cyan >/dev/null
-refutes "setup: a bare --time-color= is rejected" \
-  bash "$SCRIPTS/setup.sh" --time-color=
-bash "$SCRIPTS/setup.sh" --time-color= >/dev/null 2>&1
-ct_load_config
-is "setup: a rejected bare --time-color= changes nothing" "cyan" "$CT_TIME_COLOR"
+is "setup: a setting named beside a colour flag is written" "45" "$CT_SLOW_AFTER"
 
 fresh 'MARKER=%time'
 refutes "setup: refuses an invalid template" \
@@ -1773,7 +1546,7 @@ refutes "setup: refuses an invalid template" \
 ct_load_config
 is "setup: and leaves the old one alone" "%time" "$CT_MARKER_TEMPLATE"
 
-# Unlike a bare --time-color=, a bare --marker= is not rejected: an empty
+# A bare --marker= is not ignored the way other empty flags are: an empty
 # template is already a legal, meaningful value (ct_is_valid_marker accepts
 # it, and message-display.sh emits no prefix at all for one), so the CLI
 # honours it instead of erroring -- the same way --tz=local sets an empty TZ.
@@ -1855,19 +1628,6 @@ out="$(invalid --history-limit=abc)"
 contains "invalid: a non-numeric limit takes the history-limit arm" "1 or more" "$out"
 lacks    "invalid: not the seconds arm" "whole number of seconds" "$out"
 
-# The whole colour list, deliberately: ct_is_valid_color is the only other
-# place the accepted names are written down, and a colour added there but not
-# here is a value the flag takes while the refusal says it does not exist.
-is "invalid: ct_is_valid_color lists every colour it accepts" \
-   "Unknown color 'banana'. Pick: none dim gray red green yellow blue magenta cyan." \
-   "$(invalid --color=banana)"
-
-# A part colour accepts one word the plain colours do not, and the message is
-# the only place the user is told so.
-is "invalid: ct_is_valid_part_color also offers the inherit sentinel" \
-   "Unknown colour 'banana'. Pick: none dim gray red green yellow blue magenta cyan, or 'inherit' to follow --color." \
-   "$(invalid --time-color=banana)"
-
 is "invalid: ct_is_valid_format names the presets and the % rule" \
    "--display must be 24h, short, 12h, iso, or a strftime string containing %, got 'nonsense'." \
    "$(invalid --display=nonsense)"
@@ -1902,7 +1662,7 @@ fi
 
 is "invalid: a refusal writes nothing to stdout" "" \
    "$(CLAUDE_TIMESTAMP_CONFIG="$WORK/invalid.conf" \
-      bash "$SCRIPTS/setup.sh" --color=banana 2>/dev/null)"
+      bash "$SCRIPTS/setup.sh" --context=banana 2>/dev/null)"
 
 # The wizard passes the config key rather than a flag, and the message follows
 # the label it is given. A user who answered a question was never offered a
@@ -1933,7 +1693,7 @@ lacks "invalid: and never names a flag the wizard user did not type" \
 # shellcheck disable=SC2069  # stderr to the capture, stdout discarded, as above
 say_invalid_direct() {
   CLAUDE_TIMESTAMP_CONFIG="$WORK/say-direct.conf" \
-    bash -c 'source "$1/setup.sh" --color=cyan >/dev/null 2>&1
+    bash -c 'source "$1/setup.sh" --context=12h >/dev/null 2>&1
              shift
              _ct_say_invalid "$@"' _ "$SCRIPTS" "$@" 2>&1 >/dev/null
 }
@@ -2363,58 +2123,20 @@ if command -v jq >/dev/null 2>&1; then
 $marker_names
 EOF
 
-  # ct_is_valid_color accepts "off" and "grey" as aliases for "none" and
-  # "gray", and schema.json listed neither. commands/configure.md calls the
-  # schema the only source of truth about what a key may hold and tells the
-  # model to refuse a value it does not accept -- so a user asking for grey
-  # was told grey is not a colour, by a contract narrower than the code behind
-  # it. check-docs.sh could not catch it: it asserts every listed value passes
-  # its validator, never that every accepted value is listed.
-  #
-  # They live in `aliases` rather than in `values` because `values` is also the
-  # list the picker offers, and a picker showing both gray and grey is worse
-  # than one showing either.
-  for schema_key in COLOR SLOW_COLOR TIME_COLOR ELAPSED_COLOR TOOL_COLOR; do
-    for schema_alias in off grey; do
-      is "schema: $schema_key accepts the alias '$schema_alias'" "1" \
-        "$(jq -r --arg k "$schema_key" --arg a "$schema_alias" \
-             '[(.keys[$k].values // [])[], (.keys[$k].aliases // [])[]]
-              | if index($a) then 1 else 0 end' "$ROOT/schema.json")"
-    done
-  done
 fi
 
 echo
 echo "marker rendering end to end"
 
-# The regression that matters: a default configuration must render exactly what
-# the hand-assembled marker rendered, escape sequences included. Anything else
-# changes what every existing user sees on upgrade, for a feature they did not
-# ask for.
-#
-# Asserted through ct_render_marker with the same parts and colours
-# message-display.sh passes it, rather than through the hook, so the assertion
-# is about the rendering rather than about the clock.
-fresh 'COLOR=dim' 'SLOW_COLOR=yellow'
-ct_paint_part "$CT_TIME_COLOR"    "13:22:13"     "$CT_COLOR"; p_time="$_CT_PART"
-ct_paint_part "$CT_SLOW_COLOR"    "+3m20s"       "$CT_COLOR"; p_slow="$_CT_PART"
-ct_paint_part "$CT_TOOL_COLOR"    "Bash 3m10s"   "$CT_COLOR"; p_tool="$_CT_PART"
-ct_render_marker "$CT_MARKER_TEMPLATE" "$p_time" "$p_slow" "$p_tool" ""
-ct_color_seq "$CT_COLOR"; base="$_CT_SEQ"
-is "marker: a default config renders exactly what it used to" \
-  "${base}[13:22:13 $(printf '\033[33m')+3m20s$(printf '\033[0m')${base} · Bash 3m10s]$(printf '\033[0m')" \
-  "${base}${CT_MARKER}$(printf '\033[0m')"
-
-# Per-part colour, which is the feature.
-fresh 'COLOR=dim' 'TIME_COLOR=gray' 'ELAPSED_COLOR=cyan'
-ct_paint_part "$CT_TIME_COLOR"    "13:22:13" "$CT_COLOR"; p_time="$_CT_PART"
-ct_paint_part "$CT_ELAPSED_COLOR" "+2m14s"   "$CT_COLOR"; p_el="$_CT_PART"
-ct_render_marker "$CT_MARKER_TEMPLATE" "$p_time" "$p_el" "" ""
-contains "marker: time takes its own colour"     "$(printf '\033[90m')13:22:13" "$CT_MARKER"
-contains "marker: duration takes its own colour" "$(printf '\033[36m')+2m14s"   "$CT_MARKER"
+# A default configuration renders this and nothing else. Asserted through
+# ct_render_marker with the parts message-display.sh passes it, rather than
+# through the hook, so it is about the rendering and not about the clock.
+fresh
+ct_render_marker "$CT_MARKER_TEMPLATE" "13:22:13" "+3m20s" "Bash 3m10s" ""
+is "marker: a default config renders exactly this" "[13:22:13 +3m20s · Bash 3m10s]" "$CT_MARKER"
 
 # A custom template reaches the screen.
-fresh 'COLOR=none' 'MARKER=%time' 'ELAPSED=off' 'IDLE_AFTER=0' 'DATE_ROLLOVER=off' 'TZ=UTC' 'DISPLAY_FORMAT=short'
+fresh 'MARKER=%time' 'ELAPSED=off' 'IDLE_AFTER=0' 'DATE_ROLLOVER=off' 'TZ=UTC' 'DISPLAY_FORMAT=short'
 before="$(TZ=UTC date '+%H:%M') x"
 out="$(printf '{"session_id":"tpl","index":0,"delta":"x"}' \
   | bash "$SCRIPTS/message-display.sh" | jq -r '.hookSpecificOutput.displayContent')"
@@ -2426,7 +2148,7 @@ else
 fi
 
 # An empty part leaves no trace through the hook, not merely in the renderer.
-fresh 'COLOR=none' 'MARKER=[%time %elapsed]' 'ELAPSED=off' 'IDLE_AFTER=0' 'DATE_ROLLOVER=off' 'TZ=UTC' 'DISPLAY_FORMAT=short'
+fresh 'MARKER=[%time %elapsed]' 'ELAPSED=off' 'IDLE_AFTER=0' 'DATE_ROLLOVER=off' 'TZ=UTC' 'DISPLAY_FORMAT=short'
 out="$(printf '{"session_id":"tpl2","index":0,"delta":"x"}' \
   | bash "$SCRIPTS/message-display.sh" | jq -r '.hookSpecificOutput.displayContent')"
 lacks "marker: an absent duration leaves no gap" "  " "$out"
@@ -2473,7 +2195,7 @@ echo
 echo "awkward input"
 
 if command -v jq >/dev/null 2>&1; then
-  fresh 'COLOR=none' 'ELAPSED=off' 'IDLE_AFTER=0' 'DATE_ROLLOVER=off'
+  fresh 'ELAPSED=off' 'IDLE_AFTER=0' 'DATE_ROLLOVER=off'
 
   # Message text is attacker-adjacent in the sense that it is arbitrary: it can
   # carry quotes, backslashes and escape sequences, and the hook rebuilds it
@@ -2497,10 +2219,6 @@ if command -v jq >/dev/null 2>&1; then
   # A payload missing the fields the hook reads must not crash it.
   out="$(printf '{}' | bash "$SCRIPTS/message-display.sh" 2>/dev/null || echo CRASHED)"
   case "$out" in *CRASHED*) fail "a payload with no fields is survivable" "no crash" "$out" ;; *) pass "a payload with no fields is survivable" ;; esac
-
-  fresh 'COLOR=dim' 'ELAPSED=off' 'IDLE_AFTER=0' 'DATE_ROLLOVER=off'
-  out="$(printf '{"session_id":"nc","index":0,"delta":"x"}' | NO_COLOR=1 bash "$SCRIPTS/message-display.sh" | jq -r '.hookSpecificOutput.displayContent')"
-  lacks "NO_COLOR reaches the rendered marker" "[2m" "$out"
 
   echo
   echo "degrading without jq"
@@ -2558,8 +2276,6 @@ fi
 echo
 echo "validating the config"
 
-is "a known colour is accepted"     "0" "$(ct_is_valid_color cyan     && echo 0 || echo 1)"
-is "an unknown colour is rejected"  "1" "$(ct_is_valid_color banana   && echo 0 || echo 1)"
 is "a preset format is accepted"    "0" "$(ct_is_valid_format short   && echo 0 || echo 1)"
 is "a strftime format is accepted"  "0" "$(ct_is_valid_format '%H:%M' && echo 0 || echo 1)"
 is "a nonsense format is rejected"  "1" "$(ct_is_valid_format wat     && echo 0 || echo 1)"
@@ -2588,39 +2304,38 @@ refutes "a control character in a timezone is rejected" \
   ct_is_valid_tz "$(printf 'Europe/Amsterdam\nENABLED=off')"
 asserts "an ordinary timezone name still passes" ct_is_valid_tz 'Europe/Amsterdam'
 
-fresh 'COLOR=cyan' 'SLOW_AFTER=30'
+fresh 'CONTEXT_FORMAT=12h' 'SLOW_AFTER=30'
 is "a good config reports no problems" "" "$CT_CONFIG_PROBLEMS"
 
-fresh 'SLOW_AFTER=abc' 'COLOR=banana' 'ELAPSED=maybe' 'DISPLAY_FORMAT=wat' 'INJECT_CONTEXT=perhaps'
+fresh 'SLOW_AFTER=abc' 'CONTEXT_FORMAT=banana' 'ELAPSED=maybe' 'DISPLAY_FORMAT=wat' 'INJECT_CONTEXT=perhaps'
 is "a bad number falls back"   "60"   "$CT_SLOW_AFTER"
-is "a bad colour falls back"   "cyan"  "$CT_COLOR"
+is "a bad format falls back"   "24h"  "$CT_CONTEXT_FORMAT"
 is "a bad toggle falls back"   "on"   "$CT_ELAPSED"
 is "a bad format falls back"   "24h"  "$CT_DISPLAY_FORMAT"
 is "a bad boolean falls back"  "true" "$CT_INJECT_CONTEXT"
-contains "the bad value is named"      "COLOR=banana" "$CT_CONFIG_PROBLEMS"
-contains "the replacement is named"    "using cyan"    "$CT_CONFIG_PROBLEMS"
+contains "the bad value is named"      "CONTEXT_FORMAT=banana" "$CT_CONFIG_PROBLEMS"
+contains "the replacement is named"    "CONTEXT_FORMAT=banana is not valid, using 24h" "$CT_CONFIG_PROBLEMS"
 is "every bad value is reported" "5" "$(printf '%s\n' "$CT_CONFIG_PROBLEMS" | grep -c 'is not valid')"
 
 if command -v jq >/dev/null 2>&1; then
   # A broken config must still produce a usable marker, drawn with the
   # defaults that replaced the unusable values.
-  fresh 'SLOW_AFTER=abc' 'COLOR=banana' 'ELAPSED=off' 'DATE_ROLLOVER=off' 'IDLE_AFTER=oops'
+  fresh 'SLOW_AFTER=abc' 'CONTEXT_FORMAT=banana' 'ELAPSED=off' 'DATE_ROLLOVER=off' 'IDLE_AFTER=oops'
   out="$(printf '{"session_id":"bad","index":0,"delta":"x"}' | bash "$SCRIPTS/message-display.sh" 2>/dev/null | jq -r '.hookSpecificOutput.displayContent' 2>/dev/null)"
   contains "a nonsense config still renders a marker" "] x" "$(strip_ansi "$out")"
-  contains "an unusable colour falls back to the default" "[36m" "$out"
 
   out="$(printf '{"session_id":"x"}' | bash "$SCRIPTS/session-start.sh" | jq -r '.systemMessage')"
-  contains "session start names the broken settings" "COLOR=banana" "$out"
+  contains "session start names the broken settings" "CONTEXT_FORMAT=banana" "$out"
   contains "session start points at the fix" "/timestamps:configure" "$out"
 
-  fresh 'COLOR=cyan'
+  fresh 'CONTEXT_FORMAT=12h'
   out="$(printf '{"session_id":"x"}' | bash "$SCRIPTS/session-start.sh")"
   lacks "session start says nothing about a good config" "could not be used" "$out"
 
   refutes "doctor fails on a broken config" bash -c "
-    printf 'COLOR=banana\n' > '$CLAUDE_TIMESTAMP_CONFIG'
+    printf 'CONTEXT_FORMAT=banana\n' > '$CLAUDE_TIMESTAMP_CONFIG'
     bash '$SCRIPTS/setup.sh' --doctor"
-  fresh 'COLOR=cyan'
+  fresh 'CONTEXT_FORMAT=12h'
   asserts "doctor passes on a good config" bash "$SCRIPTS/setup.sh" --doctor
 fi
 
@@ -2630,13 +2345,6 @@ contains "validate: and says so" "MARKER=%elapsd is not valid" "$CT_CONFIG_PROBL
 
 fresh 'MARKER=[%time{ %elapsed]'
 is "validate: an unbalanced brace falls back" '[{%date }%time{ %elapsed}{ · %tool}]' "$CT_MARKER_TEMPLATE"
-
-fresh 'TIME_COLOR=banana'
-is "validate: a bad part colour falls back to inherit" "" "$CT_TIME_COLOR"
-contains "validate: and names it" "TIME_COLOR=banana is not valid" "$CT_CONFIG_PROBLEMS"
-
-fresh 'TIME_COLOR=none'
-is "validate: none is a usable part colour" "none" "$CT_TIME_COLOR"
 
 # --- ct_validate_config, arm by arm -----------------------------------------
 #
@@ -2655,15 +2363,10 @@ ct_good_conf=(
   'TZ=Asia/Tokyo'
   'DISPLAY_FORMAT=short'
   'CONTEXT_FORMAT=iso'
-  'COLOR=cyan'
   'MARKER=%time'
-  'TIME_COLOR=green'
-  'ELAPSED_COLOR=blue'
-  'TOOL_COLOR=magenta'
   'ELAPSED=off'
   'DATE_ROLLOVER=off'
   'SLOW_AFTER=5'
-  'SLOW_COLOR=red'
   'IDLE_AFTER=7'
   'SUMMARY=off'
   'SUBAGENTS=off'
@@ -2674,18 +2377,16 @@ ct_good_conf=(
 )
 fresh "${ct_good_conf[@]}"
 is "validate: a fully legal config is passed through untouched" \
-  "off|Asia/Tokyo|short|iso|cyan|%time|green|blue|magenta|off|off|5|red|7|off|off|on|off|9|false" \
-  "$CT_ENABLED|$CT_TZ|$CT_DISPLAY_FORMAT|$CT_CONTEXT_FORMAT|$CT_COLOR|$CT_MARKER_TEMPLATE|$CT_TIME_COLOR|$CT_ELAPSED_COLOR|$CT_TOOL_COLOR|$CT_ELAPSED|$CT_DATE_ROLLOVER|$CT_SLOW_AFTER|$CT_SLOW_COLOR|$CT_IDLE_AFTER|$CT_SUMMARY|$CT_SUBAGENTS|$CT_TOOL_TIMING|$CT_HISTORY|$CT_HISTORY_LIMIT|$CT_INJECT_CONTEXT"
+  "off|Asia/Tokyo|short|iso|%time|off|off|5|7|off|off|on|off|9|false" \
+  "$CT_ENABLED|$CT_TZ|$CT_DISPLAY_FORMAT|$CT_CONTEXT_FORMAT|$CT_MARKER_TEMPLATE|$CT_ELAPSED|$CT_DATE_ROLLOVER|$CT_SLOW_AFTER|$CT_IDLE_AFTER|$CT_SUMMARY|$CT_SUBAGENTS|$CT_TOOL_TIMING|$CT_HISTORY|$CT_HISTORY_LIMIT|$CT_INJECT_CONTEXT"
 is "validate: and a legal config reports nothing" "" "$CT_CONFIG_PROBLEMS"
 
 # The arms nothing pinned. All wrong at once rather than one file each, so an
 # arm that borrowed the row above it shows up as a wrong value here instead of
 # passing on its own.
-fresh 'CONTEXT_FORMAT=wat' 'SLOW_COLOR=banana' 'IDLE_AFTER=oops' 'DATE_ROLLOVER=maybe' \
-      'SUMMARY=maybe' 'SUBAGENTS=maybe' 'TOOL_TIMING=maybe' 'HISTORY=maybe' \
-      'ELAPSED_COLOR=banana' 'TOOL_COLOR=banana'
+fresh 'CONTEXT_FORMAT=wat' 'IDLE_AFTER=oops' 'DATE_ROLLOVER=maybe' \
+      'SUMMARY=maybe' 'SUBAGENTS=maybe' 'TOOL_TIMING=maybe' 'HISTORY=maybe'
 is "validate: a bad CONTEXT_FORMAT falls back" "24h"    "$CT_CONTEXT_FORMAT"
-is "validate: a bad SLOW_COLOR falls back"     "yellow" "$CT_SLOW_COLOR"
 is "validate: a bad IDLE_AFTER falls back"     "3600"   "$CT_IDLE_AFTER"
 is "validate: a bad DATE_ROLLOVER falls back"  "on"     "$CT_DATE_ROLLOVER"
 is "validate: a bad SUMMARY falls back"        "on"     "$CT_SUMMARY"
@@ -2695,17 +2396,11 @@ is "validate: a bad SUBAGENTS falls back"      "on"     "$CT_SUBAGENTS"
 # everyone who typoed the value.
 is "validate: a bad TOOL_TIMING falls back to off, not on" "off" "$CT_TOOL_TIMING"
 is "validate: a bad HISTORY falls back"        "on"     "$CT_HISTORY"
-# A part colour has no colour to fall back to -- the empty string is how it
-# says "inherit COLOR" -- so these two must not be repaired into a real name.
-is "validate: a bad ELAPSED_COLOR falls back to inherit" "" "$CT_ELAPSED_COLOR"
-is "validate: a bad TOOL_COLOR falls back to inherit"    "" "$CT_TOOL_COLOR"
 contains "validate: and the CONTEXT_FORMAT problem names its own key and default" \
   "CONTEXT_FORMAT=wat is not valid, using 24h" "$CT_CONFIG_PROBLEMS"
-contains "validate: and the SLOW_COLOR problem names its own key and default" \
-  "SLOW_COLOR=banana is not valid, using yellow" "$CT_CONFIG_PROBLEMS"
 contains "validate: and the TOOL_TIMING problem names its own key and default" \
   "TOOL_TIMING=maybe is not valid, using off" "$CT_CONFIG_PROBLEMS"
-is "validate: ten unusable settings make ten problems" "10" \
+is "validate: seven unusable settings make seven problems" "7" \
   "$(printf '%s\n' "$CT_CONFIG_PROBLEMS" | grep -c 'is not valid')"
 
 echo
@@ -2750,15 +2445,10 @@ ct_bad_conf=(
   'TZ=/etc/passwd'
   'DISPLAY_FORMAT=wat'
   'CONTEXT_FORMAT=wat'
-  'COLOR=banana'
   'MARKER=%elapsd'
-  'TIME_COLOR=banana'
-  'ELAPSED_COLOR=banana'
-  'TOOL_COLOR=banana'
   'ELAPSED=maybe'
   'DATE_ROLLOVER=maybe'
   'SLOW_AFTER=soon'
-  'SLOW_COLOR=banana'
   'IDLE_AFTER=later'
   'SUMMARY=maybe'
   'SUBAGENTS=maybe'
@@ -2768,12 +2458,11 @@ ct_bad_conf=(
   'INJECT_CONTEXT=perhaps'
 )
 fresh "${ct_bad_conf[@]}"
-is "validate: twenty unusable settings make twenty problems" "20" \
+is "validate: fifteen unusable settings make fifteen problems" "15" \
   "$(printf '%s\n' "$CT_CONFIG_PROBLEMS" | grep -c 'is not valid')"
 ct_miscounted=""
-for ct_key in ENABLED TZ DISPLAY_FORMAT CONTEXT_FORMAT COLOR MARKER TIME_COLOR \
-              ELAPSED_COLOR TOOL_COLOR ELAPSED DATE_ROLLOVER SLOW_AFTER \
-              SLOW_COLOR IDLE_AFTER SUMMARY SUBAGENTS TOOL_TIMING HISTORY \
+for ct_key in ENABLED TZ DISPLAY_FORMAT CONTEXT_FORMAT MARKER ELAPSED DATE_ROLLOVER SLOW_AFTER \
+              IDLE_AFTER SUMMARY SUBAGENTS TOOL_TIMING HISTORY \
               HISTORY_LIMIT INJECT_CONTEXT; do
   ct_seen="$(printf '%s\n' "$CT_CONFIG_PROBLEMS" | grep -c "^  $ct_key=")"
   [ "$ct_seen" = "1" ] || ct_miscounted="$ct_miscounted $ct_key($ct_seen)"
@@ -2781,10 +2470,10 @@ done
 is "validate: each setting reported exactly once, under the key the user typed" \
   "" "$ct_miscounted"
 # Replacing them is the point: nothing downstream tests a CT_* variable before
-# using it, so all twenty have to be usable on the way out.
+# using it, so all fifteen have to be usable on the way out.
 is "validate: and every one of them is left holding its own default" \
-  "on||24h|24h|cyan|[{%date }%time{ %elapsed}{ · %tool}]||||on|on|60|yellow|3600|on|on|off|on|200|true" \
-  "$CT_ENABLED|$CT_TZ|$CT_DISPLAY_FORMAT|$CT_CONTEXT_FORMAT|$CT_COLOR|$CT_MARKER_TEMPLATE|$CT_TIME_COLOR|$CT_ELAPSED_COLOR|$CT_TOOL_COLOR|$CT_ELAPSED|$CT_DATE_ROLLOVER|$CT_SLOW_AFTER|$CT_SLOW_COLOR|$CT_IDLE_AFTER|$CT_SUMMARY|$CT_SUBAGENTS|$CT_TOOL_TIMING|$CT_HISTORY|$CT_HISTORY_LIMIT|$CT_INJECT_CONTEXT"
+  "on||24h|24h|[{%date }%time{ %elapsed}{ · %tool}]|on|on|60|3600|on|on|off|on|200|true" \
+  "$CT_ENABLED|$CT_TZ|$CT_DISPLAY_FORMAT|$CT_CONTEXT_FORMAT|$CT_MARKER_TEMPLATE|$CT_ELAPSED|$CT_DATE_ROLLOVER|$CT_SLOW_AFTER|$CT_IDLE_AFTER|$CT_SUMMARY|$CT_SUBAGENTS|$CT_TOOL_TIMING|$CT_HISTORY|$CT_HISTORY_LIMIT|$CT_INJECT_CONTEXT"
 
 # CT_CONFIG_PROBLEMS is rebuilt on each call rather than appended to. One
 # process loads the config more than once -- a hook sourced after session-start
@@ -2792,42 +2481,39 @@ is "validate: and every one of them is left holding its own default" \
 # that accumulated would keep reporting a setting after it was fixed.
 ct_problems_first="$CT_CONFIG_PROBLEMS"
 contains "validate: (the load before this one really did report problems)" \
-  "COLOR=banana" "$ct_problems_first"
-fresh 'COLOR=cyan'
+  "CONTEXT_FORMAT=wat" "$ct_problems_first"
+fresh 'CONTEXT_FORMAT=12h'
 is "validate: a good load does not inherit the previous load's problems" \
   "" "$CT_CONFIG_PROBLEMS"
 
 # The same claim from inside a single load: a second pass over values the first
 # pass already replaced has nothing left to say.
-fresh 'COLOR=banana' 'SLOW_AFTER=soon'
-contains "validate: the first pass reports the unusable colour" \
-  "COLOR=banana" "$CT_CONFIG_PROBLEMS"
+fresh 'CONTEXT_FORMAT=banana' 'SLOW_AFTER=soon'
+contains "validate: the first pass reports the unusable format" \
+  "CONTEXT_FORMAT=banana" "$CT_CONFIG_PROBLEMS"
 ct_validate_config
 is "validate: a second pass over the repaired values reports nothing" \
   "" "$CT_CONFIG_PROBLEMS"
 is "validate: and leaves the repairs it already made alone" \
-  "cyan 60" "$CT_COLOR $CT_SLOW_AFTER"
+  "24h 60" "$CT_CONTEXT_FORMAT $CT_SLOW_AFTER"
 
-# An empty value is what a half-deleted line looks like. Five settings read it
-# as a real answer -- TZ means machine local time, the three part colours mean
-# inherit COLOR, and an empty MARKER is a deliberate "render no prefix", which
-# is why setup.sh's flag table gives MARKER the `value` empty policy while the
-# part colours get `error`. The other fifteen have no such reading.
-fresh 'ENABLED=' 'TZ=' 'DISPLAY_FORMAT=' 'CONTEXT_FORMAT=' 'COLOR=' 'MARKER=' \
-      'TIME_COLOR=' 'ELAPSED_COLOR=' 'TOOL_COLOR=' 'ELAPSED=' 'DATE_ROLLOVER=' \
-      'SLOW_AFTER=' 'SLOW_COLOR=' 'IDLE_AFTER=' 'SUMMARY=' 'SUBAGENTS=' \
+# An empty value is what a half-deleted line looks like. Two settings read it
+# as a real answer -- TZ means machine local time, and an empty MARKER is a
+# deliberate "render no prefix". The other thirteen have no such reading.
+fresh 'ENABLED=' 'TZ=' 'DISPLAY_FORMAT=' 'CONTEXT_FORMAT=' 'MARKER=' \
+      'ELAPSED=' 'DATE_ROLLOVER=' \
+      'SLOW_AFTER=' 'IDLE_AFTER=' 'SUMMARY=' 'SUBAGENTS=' \
       'TOOL_TIMING=' 'HISTORY=' 'HISTORY_LIMIT=' 'INJECT_CONTEXT='
 is "validate: an empty value falls back wherever empty means nothing" \
-  "on|24h|24h|cyan|on|on|60|yellow|3600|on|on|off|on|200|true" \
-  "$CT_ENABLED|$CT_DISPLAY_FORMAT|$CT_CONTEXT_FORMAT|$CT_COLOR|$CT_ELAPSED|$CT_DATE_ROLLOVER|$CT_SLOW_AFTER|$CT_SLOW_COLOR|$CT_IDLE_AFTER|$CT_SUMMARY|$CT_SUBAGENTS|$CT_TOOL_TIMING|$CT_HISTORY|$CT_HISTORY_LIMIT|$CT_INJECT_CONTEXT"
-is "validate: and stays empty for the five that read empty as an answer" \
-  "" "$CT_TZ$CT_TIME_COLOR$CT_ELAPSED_COLOR$CT_TOOL_COLOR$CT_MARKER_TEMPLATE"
-is "validate: fifteen empties, fifteen problems" "15" \
+  "on|24h|24h|on|on|60|3600|on|on|off|on|200|true" \
+  "$CT_ENABLED|$CT_DISPLAY_FORMAT|$CT_CONTEXT_FORMAT|$CT_ELAPSED|$CT_DATE_ROLLOVER|$CT_SLOW_AFTER|$CT_IDLE_AFTER|$CT_SUMMARY|$CT_SUBAGENTS|$CT_TOOL_TIMING|$CT_HISTORY|$CT_HISTORY_LIMIT|$CT_INJECT_CONTEXT"
+is "validate: and stays empty for the two that read empty as an answer" \
+  "" "$CT_TZ$CT_MARKER_TEMPLATE"
+is "validate: thirteen empties, thirteen problems" "13" \
   "$(printf '%s\n' "$CT_CONFIG_PROBLEMS" | grep -c 'is not valid')"
 contains "validate: an empty toggle is a problem" \
   "ENABLED= is not valid, using on" "$CT_CONFIG_PROBLEMS"
 lacks "validate: an empty timezone is not" "TZ= is not valid" "$CT_CONFIG_PROBLEMS"
-lacks "validate: nor an empty part colour"  "TIME_COLOR= is not valid" "$CT_CONFIG_PROBLEMS"
 lacks "validate: nor an empty marker"       "MARKER= is not valid" "$CT_CONFIG_PROBLEMS"
 
 # No hook may be aborted by a typo in the config file. The values are assigned
@@ -2838,7 +2524,7 @@ fresh
 CT_ENABLED=maybe
 CT_TZ='../etc'
 CT_DISPLAY_FORMAT=wat
-CT_COLOR=banana
+CT_CONTEXT_FORMAT=banana
 CT_MARKER_TEMPLATE='%elapsd'
 CT_SLOW_AFTER=soon
 CT_HISTORY_LIMIT=0
@@ -2847,8 +2533,8 @@ ct_rc=0
 ct_validate_config || ct_rc=$?
 is "validate: an unusable config is still a success" "0" "$ct_rc"
 is "validate: and it repaired every one of them anyway" \
-  "on||24h|cyan|60|200|true" \
-  "$CT_ENABLED|$CT_TZ|$CT_DISPLAY_FORMAT|$CT_COLOR|$CT_SLOW_AFTER|$CT_HISTORY_LIMIT|$CT_INJECT_CONTEXT"
+  "on||24h|24h|60|200|true" \
+  "$CT_ENABLED|$CT_TZ|$CT_DISPLAY_FORMAT|$CT_CONTEXT_FORMAT|$CT_SLOW_AFTER|$CT_HISTORY_LIMIT|$CT_INJECT_CONTEXT"
 
 # And it says none of it out loud. message-display.sh writes JSON to stdout, so
 # a validator that printed would corrupt the hook's output on every message;
@@ -2870,9 +2556,9 @@ is "validate: loading the worst config there is prints nothing at all" \
 fresh
 
 CT_CONFIG_PROBLEMS="  a line that was already there"
-CT_COLOR="cyan"
-asserts "require: an accepted value returns 0" _ct_require COLOR ct_is_valid_color dim
-is "require: and leaves the setting untouched" "cyan" "$CT_COLOR"
+CT_CONTEXT_FORMAT="12h"
+asserts "require: an accepted value returns 0" _ct_require CONTEXT_FORMAT ct_is_valid_format dim
+is "require: and leaves the setting untouched" "12h" "$CT_CONTEXT_FORMAT"
 is "require: and appends nothing" "  a line that was already there" "$CT_CONFIG_PROBLEMS"
 
 # The check is handed the value currently in CT_<NAME> -- not the name, not the
@@ -2902,14 +2588,14 @@ asserts "require: rejecting still returns 0, so a hook under set -e survives" \
         _ct_require REQ_SPY ct_req_spy fallback
 
 # The sentence must quote what the user wrote. Naming the replacement instead
-# -- "COLOR=dim is not valid, using dim" -- is the failure this pins.
+# -- "CONTEXT_FORMAT=short is not valid, using dim" -- is the failure this pins.
 CT_CONFIG_PROBLEMS=""
-CT_COLOR="banana"
-_ct_require COLOR ct_is_valid_color dim
+CT_CONTEXT_FORMAT="banana"
+_ct_require CONTEXT_FORMAT ct_is_valid_format dim
 # Pinned whole, so the two-space indent session-start.sh relies on is part of
 # what this asserts rather than a separate check that cannot fail on its own.
 is "require: the report names the original value, not its replacement" \
-   "  COLOR=banana is not valid, using dim" "$CT_CONFIG_PROBLEMS"
+   "  CONTEXT_FORMAT=banana is not valid, using dim" "$CT_CONFIG_PROBLEMS"
 
 # MARKER_TEMPLATE is stored under a name no config file ever spells, which is
 # the whole reason the fourth parameter exists.
@@ -2927,20 +2613,20 @@ is "require: while the variable written is still the internal one" \
 # guard is what keeps the first line off a blank one, and session-start.sh
 # prints this block verbatim.
 CT_CONFIG_PROBLEMS=""
-CT_COLOR="banana"
+CT_CONTEXT_FORMAT="banana"
 CT_ELAPSED="maybe"
-_ct_require COLOR   ct_is_valid_color dim
+_ct_require CONTEXT_FORMAT   ct_is_valid_format dim
 _ct_require ELAPSED ct_is_onoff       on
 is "require: two failures are two lines joined by one newline" \
-   "  COLOR=banana is not valid, using dim
+   "  CONTEXT_FORMAT=banana is not valid, using dim
   ELAPSED=maybe is not valid, using on" "$CT_CONFIG_PROBLEMS"
 
 # It appends rather than resetting. ct_validate_config clears the report once
 # and then calls this twenty times; a reset in here would leave only whichever
 # bad setting happened to come last.
 CT_CONFIG_PROBLEMS="  SLOW_AFTER=abc is not valid, using 60"
-CT_COLOR="banana"
-_ct_require COLOR ct_is_valid_color dim
+CT_CONTEXT_FORMAT="banana"
+_ct_require CONTEXT_FORMAT ct_is_valid_format dim
 # Pinned as the whole string rather than as a `contains` for each line: order is
 # part of the claim, and the earlier line surviving is already inside it. A
 # version that put the new line in FRONT of the earlier one still kept both, so
@@ -2948,7 +2634,7 @@ _ct_require COLOR ct_is_valid_color dim
 # settings in the wrong order.
 is "require: and the new line goes after it, not in front" \
    "  SLOW_AFTER=abc is not valid, using 60
-  COLOR=banana is not valid, using dim" "$CT_CONFIG_PROBLEMS"
+  CONTEXT_FORMAT=banana is not valid, using dim" "$CT_CONFIG_PROBLEMS"
 
 # A setting that is empty and refused reads as "KEY=" rather than losing the
 # key or the rule around it.
@@ -2979,9 +2665,9 @@ echo "settings apply without a restart"
 # Every hook re-reads the config, so a change is live on the next message.
 # Three places used to tell people otherwise.
 if command -v jq >/dev/null 2>&1; then
-  fresh 'COLOR=none' 'ELAPSED=off' 'IDLE_AFTER=0' 'DATE_ROLLOVER=off' 'DISPLAY_FORMAT=24h'
+  fresh 'ELAPSED=off' 'IDLE_AFTER=0' 'DATE_ROLLOVER=off' 'DISPLAY_FORMAT=24h'
   before="$(printf '{"session_id":"live","index":0,"delta":"x"}' | bash "$SCRIPTS/message-display.sh" | jq -r '.hookSpecificOutput.displayContent')"
-  printf 'COLOR=none\nELAPSED=off\nIDLE_AFTER=0\nDATE_ROLLOVER=off\nDISPLAY_FORMAT=iso\n' > "$CLAUDE_TIMESTAMP_CONFIG"
+  printf 'ELAPSED=off\nIDLE_AFTER=0\nDATE_ROLLOVER=off\nDISPLAY_FORMAT=iso\n' > "$CLAUDE_TIMESTAMP_CONFIG"
   after="$(printf '{"session_id":"live","index":0,"delta":"x"}' | bash "$SCRIPTS/message-display.sh" | jq -r '.hookSpecificOutput.displayContent')"
   case "$before" in *T*) fail "the marker starts in the short format" "no date" "$before" ;; *) pass "the marker starts in the short format" ;; esac
   contains "changing the config applies to the very next message" "T" "$after"
@@ -3007,19 +2693,18 @@ else
 fi
 
 # Answers in prompt order: enabled, timezone, display format, elapsed, slow
-# after, idle after, summary, tool timing, history, projects, colour, marker
+# after, idle after, summary, tool timing, history, projects, marker
 # (blank keeps the default), tell-Claude, write. Tool timing is asked
 # unconditionally now, regardless of what summary answered -- it feeds the
 # session history and --stats, not just the on-screen summary any more.
 # Context format is skipped because tell-Claude is answered false.
-printf 'off\n%s\nshort\non\n30\n0\noff\noff\non\noff\ncyan\n\nfalse\ny\n' "$tz_answer" \
+printf 'off\n%s\nshort\non\n30\n0\noff\noff\non\noff\n\nfalse\ny\n' "$tz_answer" \
   | bash "$SCRIPTS/setup.sh" >/dev/null 2>&1
 ct_load_config
 is "the wizard writes enabled"        "off"        "$CT_ENABLED"
 is "the wizard writes the timezone"   "$tz_expected" "$CT_TZ"
 is "the wizard writes the format"     "short"      "$CT_DISPLAY_FORMAT"
 is "the wizard writes the threshold"  "30"         "$CT_SLOW_AFTER"
-is "the wizard writes the colour"     "cyan"       "$CT_COLOR"
 is "the wizard writes the summary"    "off"        "$CT_SUMMARY"
 is "the wizard writes the injection"  "false"      "$CT_INJECT_CONTEXT"
 
@@ -3038,7 +2723,7 @@ seq 1 20000 | awk -v base="$zs_zoneinfo/Zone/City" '{ print base $1 }' | xargs t
 fresh
 zs_out="$WORK/zone-search.out"
 zs_rc=0
-printf 'off\nlist\nZone\nlocal\nshort\non\n30\n0\noff\noff\non\noff\ncyan\n\nfalse\ny\n' \
+printf 'off\nlist\nZone\nlocal\nshort\non\n30\n0\noff\noff\non\noff\n\nfalse\ny\n' \
   | CLAUDE_TIMESTAMP_ZONEINFO="$zs_zoneinfo" bash "$SCRIPTS/setup.sh" > "$zs_out" 2>&1 \
   || zs_rc=$?
 is "the wizard's zone search survives a closed pipe on a large zoneinfo" \
@@ -3050,22 +2735,22 @@ rm -rf "$zs_zoneinfo"
 # Answering off then back on in a fresh run proves the question round-trips
 # rather than only ever moving in one direction.
 fresh 'ENABLED=off'
-printf 'on\n%s\nshort\non\n30\n0\noff\noff\non\noff\ncyan\n\nfalse\ny\n' "$tz_answer" \
+printf 'on\n%s\nshort\non\n30\n0\noff\noff\non\noff\n\nfalse\ny\n' "$tz_answer" \
   | bash "$SCRIPTS/setup.sh" >/dev/null 2>&1
 ct_load_config
 is "the wizard round-trips enabled back on" "on" "$CT_ENABLED"
 
 # Summary is answered on here, so tool timing was already being asked at this
 # point before this fix -- nothing about this fixture's answer count changes.
-fresh 'COLOR=green'
-printf 'off\nlocal\niso\non\n0\n0\non\non\non\non\nred\n\ntrue\n24h\nn\n' \
+fresh 'SLOW_AFTER=77'
+printf 'off\nlocal\niso\non\n0\n0\non\non\non\non\n\ntrue\n24h\nn\n' \
   | bash "$SCRIPTS/setup.sh" >/dev/null 2>&1
 ct_load_config
-is "answering no writes nothing"          "green" "$CT_COLOR"
+is "answering no writes nothing"          "77" "$CT_SLOW_AFTER"
 is "answering no leaves enabled untouched" "on"    "$CT_ENABLED"
 
 fresh
-printf 'on\nlocal\nshort\non\n30\n0\noff\noff\non\non\ncyan\n\nfalse\ny\n' \
+printf 'on\nlocal\nshort\non\n30\n0\noff\noff\non\non\n\nfalse\ny\n' \
   | bash "$SCRIPTS/setup.sh" >/dev/null 2>&1
 ct_load_config
 is "the wizard writes history"  "on" "$CT_HISTORY"
@@ -3073,14 +2758,14 @@ is "the wizard writes projects" "on" "$CT_PROJECTS"
 
 # Answering the history question off must skip the projects question rather
 # than ask one whose answer cannot take effect. If it were asked anyway, the
-# colour answer below would be swallowed by it and the colour assertion would
+# marker answer below would be swallowed by it and the marker assertion would
 # catch that.
 fresh
-printf 'on\nlocal\nshort\non\n30\n0\noff\noff\noff\ncyan\n\nfalse\ny\n' \
+printf 'on\nlocal\nshort\non\n30\n0\noff\noff\noff\n%%time\nfalse\ny\n' \
   | bash "$SCRIPTS/setup.sh" >/dev/null 2>&1
 ct_load_config
 is "the wizard writes history off"            "off"   "$CT_HISTORY"
-is "history off skips the projects question"  "cyan"  "$CT_COLOR"
+is "history off skips the projects question"  "%time" "$CT_MARKER_TEMPLATE"
 is "and leaves projects at its default"       "off"   "$CT_PROJECTS"
 
 # Input running out must not leave the wizard asking forever.
@@ -3376,7 +3061,7 @@ if command -v jq >/dev/null 2>&1; then
 
   # The break is now measured and accumulated by the prompt hook, from the
   # previous turn's close, not drawn on screen by message-display.sh.
-  fresh 'COLOR=none' 'ELAPSED=off' 'IDLE_AFTER=3600' 'DATE_ROLLOVER=off'
+  fresh 'ELAPSED=off' 'IDLE_AFTER=3600' 'DATE_ROLLOVER=off'
   printf '%s' "$(( $(date +%s) - 7200 ))" > "$(ct_state_dir)/gap.closed"
   printf '{"session_id":"gap","cwd":"%s"}' "$WORK" | bash "$SCRIPTS/user-prompt-submit.sh" >/dev/null
   is_near "a marked break is added to the time away" 7200 "$(ct_read_counter "$(ct_state_dir)/gap.idle")" 3
@@ -4202,8 +3887,8 @@ echo "project configuration"
 PROJ="$WORK/projects"
 rm -rf "$PROJ"
 mkdir -p "$PROJ/home/.claude" "$PROJ/repo/.claude" "$PROJ/repo/src/deep" "$PROJ/plain"
-printf 'TZ=UTC\nCOLOR=dim\nDISPLAY_FORMAT=24h\n' > "$PROJ/home/.claude/claude-timestamp.conf"
-printf 'COLOR=cyan\n' > "$PROJ/repo/.claude/claude-timestamp.conf"
+printf 'TZ=UTC\nCONTEXT_FORMAT=short\nDISPLAY_FORMAT=24h\n' > "$PROJ/home/.claude/claude-timestamp.conf"
+printf 'CONTEXT_FORMAT=12h\n' > "$PROJ/repo/.claude/claude-timestamp.conf"
 
 # ct_find_project_config and the layering are exercised in a subshell so the
 # HOME and CLAUDE_TIMESTAMP_CONFIG they need cannot leak into later cases.
@@ -4211,13 +3896,13 @@ layered() {
   ( unset CLAUDE_TIMESTAMP_CONFIG
     HOME="$PROJ/home"
     ct_load_config "$1"
-    printf '%s %s %s' "$CT_COLOR" "$CT_DISPLAY_FORMAT" "${CT_PROJECT_CONFIG:+found}" )
+    printf '%s %s %s' "$CT_CONTEXT_FORMAT" "$CT_DISPLAY_FORMAT" "${CT_PROJECT_CONFIG:+found}" )
 }
 
-is "the project layer overrides only what it names" "cyan 24h found" "$(layered "$PROJ/repo")"
-is "the search walks up from a subdirectory"        "cyan 24h found" "$(layered "$PROJ/repo/src/deep")"
-is "a directory with no project config uses yours"  "dim 24h "      "$(layered "$PROJ/plain")"
-is "the search stops at home"                       "dim 24h "      "$(layered "$PROJ/home")"
+is "the project layer overrides only what it names" "12h 24h found" "$(layered "$PROJ/repo")"
+is "the search walks up from a subdirectory"        "12h 24h found" "$(layered "$PROJ/repo/src/deep")"
+is "a directory with no project config uses yours"  "short 24h "    "$(layered "$PROJ/plain")"
+is "the search stops at home"                       "short 24h "    "$(layered "$PROJ/home")"
 
 # $HOME can be a symlink -- an automounted home, macOS, a container -- and a
 # directory reached by its real path then never matches $HOME as written. The
@@ -4280,8 +3965,8 @@ is "nothing found short of the cap leaves it unset" "" "$(capped "$PROJ/plain")"
 # CLAUDE_TIMESTAMP_CONFIG names one exact file, so it must not pick up a
 # project layer as well. The rest of this suite depends on that.
 out="$( cd "$PROJ/repo" && CLAUDE_TIMESTAMP_CONFIG="$PROJ/home/.claude/claude-timestamp.conf" \
-        HOME="$PROJ/home" bash -c "source '$ROOT/hooks/scripts/lib/config.sh'; ct_load_config; printf '%s' \"\$CT_COLOR\"" )"
-is "an explicit config file ignores the project layer" "dim" "$out"
+        HOME="$PROJ/home" bash -c "source '$ROOT/hooks/scripts/lib/config.sh'; ct_load_config; printf '%s' \"\$CT_CONTEXT_FORMAT\"" )"
+is "an explicit config file ignores the project layer" "short" "$out"
 
 if command -v jq >/dev/null 2>&1; then
   hook_in() {
@@ -4291,7 +3976,7 @@ if command -v jq >/dev/null 2>&1; then
       printf '{"session_id":"proj","index":0,"delta":"x","cwd":"%s"%s}' "$1" "$2" \
         | bash "$SCRIPTS/message-display.sh" | jq -r '.hookSpecificOutput.displayContent' )
   }
-  printf 'COLOR=none\nELAPSED=off\nIDLE_AFTER=0\nDATE_ROLLOVER=off\nDISPLAY_FORMAT=iso\n' \
+  printf 'ELAPSED=off\nIDLE_AFTER=0\nDATE_ROLLOVER=off\nDISPLAY_FORMAT=iso\n' \
     > "$PROJ/repo/.claude/claude-timestamp.conf"
 
   contains "a hook honours the project config for its cwd" "T" "$(hook_in "$PROJ/repo/src/deep" "")"
@@ -4305,7 +3990,7 @@ if command -v jq >/dev/null 2>&1; then
   contains "cwd survives a present agent_id" "T" "$(hook_in "$PROJ/repo" ',"agent_id":"sub-1"')"
 
   mkdir -p "$PROJ/with space/.claude"
-  printf 'DISPLAY_FORMAT=iso\nCOLOR=none\nELAPSED=off\nIDLE_AFTER=0\nDATE_ROLLOVER=off\n' \
+  printf 'DISPLAY_FORMAT=iso\nELAPSED=off\nIDLE_AFTER=0\nDATE_ROLLOVER=off\n' \
     > "$PROJ/with space/.claude/claude-timestamp.conf"
   contains "a cwd containing spaces is handled" "T" "$(hook_in "$PROJ/with space" "")"
 
@@ -4352,15 +4037,15 @@ echo "writing a project config"
 
 rm -rf "$PROJ/writable"; mkdir -p "$PROJ/writable"
 ( cd "$PROJ/writable" && unset CLAUDE_TIMESTAMP_CONFIG && HOME="$PROJ/home" \
-    bash "$SCRIPTS/setup.sh" --project --color=cyan >/dev/null 2>&1 )
+    bash "$SCRIPTS/setup.sh" --project --context=12h >/dev/null 2>&1 )
 written="$PROJ/writable/.claude/claude-timestamp.conf"
 asserts "--project creates the file" test -r "$written"
-is "--project writes what was named" "1" "$(grep -c '^COLOR=cyan' "$written")"
+is "--project writes what was named" "1" "$(grep -c '^CONTEXT_FORMAT=12h' "$written")"
 is "--project writes nothing else"   "0" "$(grep -c '^DISPLAY_FORMAT=' "$written")"
 
 ( cd "$PROJ/writable" && unset CLAUDE_TIMESTAMP_CONFIG && HOME="$PROJ/home" \
     bash "$SCRIPTS/setup.sh" --project --display=short >/dev/null 2>&1 )
-is "--project keeps what was already pinned" "1" "$(grep -c '^COLOR=cyan' "$written")"
+is "--project keeps what was already pinned" "1" "$(grep -c '^CONTEXT_FORMAT=12h' "$written")"
 is "--project adds the new setting"          "1" "$(grep -c '^DISPLAY_FORMAT=short' "$written")"
 
 # The project writer reads the file it is about to replace, so it has the same
@@ -4368,13 +4053,13 @@ is "--project adds the new setting"          "1" "$(grep -c '^DISPLAY_FORMAT=sho
 # by a hook on every message of every session in that repository.
 exec 9< "$written"
 ( cd "$PROJ/writable" && unset CLAUDE_TIMESTAMP_CONFIG && HOME="$PROJ/home" \
-    bash "$SCRIPTS/setup.sh" --project --color=green >/dev/null 2>&1 )
+    bash "$SCRIPTS/setup.sh" --project --context=iso >/dev/null 2>&1 )
 opened_project="$(cat <&9)"
 exec 9<&-
-contains "--project never truncates a file already being read" "COLOR=cyan" "$opened_project"
-is "--project still applied the new value" "1" "$(grep -c '^COLOR=green' "$written")"
+contains "--project never truncates a file already being read" "CONTEXT_FORMAT=12h" "$opened_project"
+is "--project still applied the new value" "1" "$(grep -c '^CONTEXT_FORMAT=iso' "$written")"
 
-# The marker and its part colours must be wired into the project writer the
+# The marker must be wired into the project writer the
 # same way every other setting is, or --project silently drops them: the
 # command exits 0, claims nothing, and the repository's pinned marker never
 # lands anywhere.
@@ -4418,9 +4103,9 @@ rm -rf "$PROJ/writable-markerchain"; mkdir -p "$PROJ/writable-markerchain"
 ( cd "$PROJ/writable-markerchain" && unset CLAUDE_TIMESTAMP_CONFIG && HOME="$PROJ/home" \
     bash "$SCRIPTS/setup.sh" --project --marker='%time ' >/dev/null 2>&1 )
 ( cd "$PROJ/writable-markerchain" && unset CLAUDE_TIMESTAMP_CONFIG && HOME="$PROJ/home" \
-    bash "$SCRIPTS/setup.sh" --project --time-color=cyan >/dev/null 2>&1 )
+    bash "$SCRIPTS/setup.sh" --project --slow-after=30 >/dev/null 2>&1 )
 ( cd "$PROJ/writable-markerchain" && unset CLAUDE_TIMESTAMP_CONFIG && HOME="$PROJ/home" \
-    bash "$SCRIPTS/setup.sh" --project --elapsed-color=green >/dev/null 2>&1 )
+    bash "$SCRIPTS/setup.sh" --project --idle-after=90 >/dev/null 2>&1 )
 written_markerchain="$PROJ/writable-markerchain/.claude/claude-timestamp.conf"
 is "a carried marker is not re-quoted across chained writes" "1" \
   "$(grep -c "^MARKER='%time '\$" "$written_markerchain")"
@@ -4432,42 +4117,24 @@ markerchain_read_back="$(
 )"
 is "a carried marker's trailing space still survives three chained writes" "%time " "$markerchain_read_back"
 
-rm -rf "$PROJ/writable-timecolor"; mkdir -p "$PROJ/writable-timecolor"
-( cd "$PROJ/writable-timecolor" && unset CLAUDE_TIMESTAMP_CONFIG && HOME="$PROJ/home" \
-    bash "$SCRIPTS/setup.sh" --project --time-color=cyan >/dev/null 2>&1 )
-written_timecolor="$PROJ/writable-timecolor/.claude/claude-timestamp.conf"
-is "--project writes the time colour"      "1" "$(grep -c '^TIME_COLOR=cyan$' "$written_timecolor")"
-is "--project writes only the time colour" "1" "$(grep -c '^[A-Z_]*=' "$written_timecolor")"
-timecolor_read_back="$(
-  unset CLAUDE_TIMESTAMP_CONFIG
-  HOME="$PROJ/home"
-  ct_load_config "$PROJ/writable-timecolor"
-  printf '%s' "$CT_TIME_COLOR"
-)"
-is "a project time colour is read back by the loader" "cyan" "$timecolor_read_back"
-
-( cd "$PROJ/writable-timecolor" && unset CLAUDE_TIMESTAMP_CONFIG && HOME="$PROJ/home" \
-    bash "$SCRIPTS/setup.sh" --project --time-color=inherit >/dev/null 2>&1 )
-is "--project --time-color=inherit clears the pinned colour" "1" "$(grep -c '^TIME_COLOR=$' "$written_timecolor")"
-
 # HISTORY and HISTORY_LIMIT were missing from write_project_config's own
 # positional list, so they were not merely un-writable through --project but
 # silently erased from a project config that already pinned them: an unrelated
 # write destroyed settings the user pinned by hand.
 rm -rf "$PROJ/writable-history"; mkdir -p "$PROJ/writable-history/.claude"
-printf 'HISTORY=off\nHISTORY_LIMIT=10\nCOLOR=cyan\nMARKER=%%time\n' \
+printf 'HISTORY=off\nHISTORY_LIMIT=10\nCONTEXT_FORMAT=12h\nMARKER=%%time\n' \
   > "$PROJ/writable-history/.claude/claude-timestamp.conf"
 ( cd "$PROJ/writable-history" && unset CLAUDE_TIMESTAMP_CONFIG && HOME="$PROJ/home" \
     bash "$SCRIPTS/setup.sh" --project --tz=UTC >/dev/null 2>&1 )
 written_history="$PROJ/writable-history/.claude/claude-timestamp.conf"
 is "an unrelated --project write keeps a pinned HISTORY"       "1" "$(grep -c '^HISTORY=off$' "$written_history")"
 is "an unrelated --project write keeps a pinned HISTORY_LIMIT" "1" "$(grep -c '^HISTORY_LIMIT=10$' "$written_history")"
-is "an unrelated --project write keeps the rest too"           "1" "$(grep -c '^COLOR=cyan$' "$written_history")"
+is "an unrelated --project write keeps the rest too"           "1" "$(grep -c '^CONTEXT_FORMAT=12h$' "$written_history")"
 
 # write_project_config's extraction of an already-pinned value cannot tell
 # "key absent" from "key present but empty" -- both come back "" from the
 # sed -n "s/^KEY=//p" it uses -- so a key deliberately pinned to empty (TZ=,
-# meaning machine local time; a part colour set to inherit) used to be
+# meaning machine local time) used to be
 # dropped by the next unrelated write. TZ=local is exactly that: an empty
 # TZ= line, not a missing one.
 rm -rf "$PROJ/writable-tzlocal"; mkdir -p "$PROJ/writable-tzlocal"
@@ -4476,9 +4143,9 @@ rm -rf "$PROJ/writable-tzlocal"; mkdir -p "$PROJ/writable-tzlocal"
 written_tzlocal="$PROJ/writable-tzlocal/.claude/claude-timestamp.conf"
 is "--project --tz=local pins an empty TZ" "1" "$(grep -c '^TZ=$' "$written_tzlocal")"
 ( cd "$PROJ/writable-tzlocal" && unset CLAUDE_TIMESTAMP_CONFIG && HOME="$PROJ/home" \
-    bash "$SCRIPTS/setup.sh" --project --color=none >/dev/null 2>&1 )
+    bash "$SCRIPTS/setup.sh" --project --context=short >/dev/null 2>&1 )
 is "an unrelated --project write keeps a pinned TZ=local" "1" "$(grep -c '^TZ=$' "$written_tzlocal")"
-is "and still writes the unrelated setting"               "1" "$(grep -c '^COLOR=none$' "$written_tzlocal")"
+is "and still writes the unrelated setting"               "1" "$(grep -c '^CONTEXT_FORMAT=short$' "$written_tzlocal")"
 
 # write_project_config tests whether an already-pinned key is present with
 # `printf '%s\n' "$existing" | grep -q "^${key}="`, under this script's own
@@ -4489,31 +4156,16 @@ is "and still writes the unrelated setting"               "1" "$(grep -c '^COLOR
 # what it was looking for. The `if` then took the "not present" branch and
 # dropped the key from the rewrite an unrelated flag triggers.
 rm -rf "$PROJ/writable-big"; mkdir -p "$PROJ/writable-big/.claude"
-{ echo "COLOR=cyan"; awk 'BEGIN{for(i=1;i<=10000;i++) print "FILLER" i "=x"}'; } \
+{ echo "CONTEXT_FORMAT=12h"; awk 'BEGIN{for(i=1;i<=10000;i++) print "FILLER" i "=x"}'; } \
   > "$PROJ/writable-big/.claude/claude-timestamp.conf"
 ( cd "$PROJ/writable-big" && unset CLAUDE_TIMESTAMP_CONFIG && HOME="$PROJ/home" \
     bash "$SCRIPTS/setup.sh" --project --tz=UTC >/dev/null 2>&1 )
 written_big="$PROJ/writable-big/.claude/claude-timestamp.conf"
 is "an unrelated write does not lose a key to a closed pipe on a large config" \
-   "1" "$(grep -c '^COLOR=cyan$' "$written_big")"
+   "1" "$(grep -c '^CONTEXT_FORMAT=12h$' "$written_big")"
 is "and still writes the unrelated setting" "1" "$(grep -c '^TZ=UTC$' "$written_big")"
 
-rm -rf "$PROJ/writable-tcinherit"; mkdir -p "$PROJ/writable-tcinherit"
-( cd "$PROJ/writable-tcinherit" && unset CLAUDE_TIMESTAMP_CONFIG && HOME="$PROJ/home" \
-    bash "$SCRIPTS/setup.sh" --project --time-color=cyan >/dev/null 2>&1 )
-( cd "$PROJ/writable-tcinherit" && unset CLAUDE_TIMESTAMP_CONFIG && HOME="$PROJ/home" \
-    bash "$SCRIPTS/setup.sh" --project --time-color=inherit >/dev/null 2>&1 )
-written_tcinherit="$PROJ/writable-tcinherit/.claude/claude-timestamp.conf"
-is "--project --time-color=inherit pins an empty TIME_COLOR" "1" "$(grep -c '^TIME_COLOR=$' "$written_tcinherit")"
-( cd "$PROJ/writable-tcinherit" && unset CLAUDE_TIMESTAMP_CONFIG && HOME="$PROJ/home" \
-    bash "$SCRIPTS/setup.sh" --project --subagents=off >/dev/null 2>&1 )
-is "an unrelated --project write keeps a pinned inherited TIME_COLOR" "1" \
-  "$(grep -c '^TIME_COLOR=$' "$written_tcinherit")"
-is "and still writes the unrelated setting"                          "1" \
-  "$(grep -c '^SUBAGENTS=off$' "$written_tcinherit")"
-
-# MARKER has no alias word for "empty" the way TZ has "local" and the part
-# colours have "inherit" -- the empty string itself is the legal value -- so
+# MARKER has no alias word for "empty" the way TZ has "local" -- the empty string itself is the legal value -- so
 # write_project_config needs the caller to say "named" separately (see
 # marker_named) rather than reading it off the value. Otherwise --project
 # --marker= would report success and leave a previously pinned template
@@ -4533,13 +4185,13 @@ is "--project --marker= overwrites a pinned template with empty" "1" \
 # older one. Planted directly: this version's setup.sh has no flag that
 # would write such a key itself.
 rm -rf "$PROJ/writable-unknown"; mkdir -p "$PROJ/writable-unknown/.claude"
-printf 'COLOR=cyan\nSOME_FUTURE_KEY=surprise\n' \
+printf 'CONTEXT_FORMAT=12h\nSOME_FUTURE_KEY=surprise\n' \
   > "$PROJ/writable-unknown/.claude/claude-timestamp.conf"
 ( cd "$PROJ/writable-unknown" && unset CLAUDE_TIMESTAMP_CONFIG && HOME="$PROJ/home" \
     bash "$SCRIPTS/setup.sh" --project --tz=UTC >/dev/null 2>&1 )
 written_unknown="$PROJ/writable-unknown/.claude/claude-timestamp.conf"
 is "an unrelated --project write keeps an unknown key"      "1" "$(grep -c '^SOME_FUTURE_KEY=surprise$' "$written_unknown")"
-is "an unrelated --project write still keeps the rest too"  "1" "$(grep -c '^COLOR=cyan$' "$written_unknown")"
+is "an unrelated --project write still keeps the rest too"  "1" "$(grep -c '^CONTEXT_FORMAT=12h$' "$written_unknown")"
 is "an unrelated --project write still writes the new one"  "1" "$(grep -c '^TZ=UTC$' "$written_unknown")"
 
 # A comment somebody wrote by hand must survive a rewrite, and a second
@@ -4549,13 +4201,13 @@ is "an unrelated --project write still writes the new one"  "1" "$(grep -c '^TZ=
 # rewrite alone would also miss a duplication bug -- the header is only ever
 # written once per call, so it takes a second call to see it accumulate.
 rm -rf "$PROJ/writable-comment"; mkdir -p "$PROJ/writable-comment/.claude"
-printf '# a hand-written note\nCOLOR=cyan\n' \
+printf '# a hand-written note\nCONTEXT_FORMAT=12h\n' \
   > "$PROJ/writable-comment/.claude/claude-timestamp.conf"
 ( cd "$PROJ/writable-comment" && unset CLAUDE_TIMESTAMP_CONFIG && HOME="$PROJ/home" \
-    bash "$SCRIPTS/setup.sh" --project --color=none >/dev/null 2>&1 )
+    bash "$SCRIPTS/setup.sh" --project --context=short >/dev/null 2>&1 )
 written_comment="$PROJ/writable-comment/.claude/claude-timestamp.conf"
 is "a hand-written comment survives a rewrite"    "1" "$(grep -c '^# a hand-written note$' "$written_comment")"
-is "the unnamed pinned key is kept alongside it"  "1" "$(grep -c '^COLOR=none$' "$written_comment")"
+is "the unnamed pinned key is kept alongside it"  "1" "$(grep -c '^CONTEXT_FORMAT=short$' "$written_comment")"
 
 ( cd "$PROJ/writable-comment" && unset CLAUDE_TIMESTAMP_CONFIG && HOME="$PROJ/home" \
     bash "$SCRIPTS/setup.sh" --project --tz=UTC >/dev/null 2>&1 )
@@ -4612,9 +4264,9 @@ fi
 # what the file is.
 PH="$WORK/projhome"
 rm -rf "$PH"; mkdir -p "$PH/.claude"
-printf '# a hand-written note\nCOLOR=cyan\n' > "$PH/.claude/claude-timestamp.conf"
+printf '# a hand-written note\nCONTEXT_FORMAT=12h\n' > "$PH/.claude/claude-timestamp.conf"
 out="$( cd "$PH" && unset CLAUDE_TIMESTAMP_CONFIG
-        HOME="$PH" bash "$SCRIPTS/setup.sh" --project --color=none 2>&1 )" && rc=0 || rc=$?
+        HOME="$PH" bash "$SCRIPTS/setup.sh" --project --context=short 2>&1 )" && rc=0 || rc=$?
 is "project: refused from the home directory" "2" "$rc"
 contains "project: and says why" "your account" "$out"
 contains "project: the file is untouched" "a hand-written note" \
@@ -4628,9 +4280,9 @@ if [ "$CT_HAS_SYMLINKS" = "1" ]; then
   PHLINK="$WORK/projhome-link"
   rm -rf "$PHREAL" "$PHLINK"; mkdir -p "$PHREAL/.claude"
   ln -s "$PHREAL" "$PHLINK"
-  printf '# a hand-written note\nCOLOR=cyan\n' > "$PHREAL/.claude/claude-timestamp.conf"
+  printf '# a hand-written note\nCONTEXT_FORMAT=12h\n' > "$PHREAL/.claude/claude-timestamp.conf"
   out="$( cd "$PHLINK" && unset CLAUDE_TIMESTAMP_CONFIG
-          HOME="$PHREAL" bash "$SCRIPTS/setup.sh" --project --color=none 2>&1 )" && rc=0 || rc=$?
+          HOME="$PHREAL" bash "$SCRIPTS/setup.sh" --project --context=short 2>&1 )" && rc=0 || rc=$?
   is "project: refused from a symlinked home too" "2" "$rc"
   contains "project: symlinked home says why" "your account" "$out"
 else
@@ -4672,10 +4324,9 @@ fresh "TOOL_TIMING=on"
 out="$(bash -c 'unset EPOCHREALTIME; . "$1" --doctor' _ "$SCRIPTS/setup.sh" 2>&1)"
 lacks "doctor's tool-timing line ignores EPOCHREALTIME" "whole seconds only" "$out"
 
-fresh 'MARKER=%time' 'TIME_COLOR=cyan'
+fresh 'MARKER=%time'
 out="$(bash "$SCRIPTS/setup.sh" --doctor)"
 contains "doctor: reports the template"     "%time" "$out"
-contains "doctor: reports a part colour"    "cyan"  "$out"
 
 echo
 echo "facts file"
@@ -4705,7 +4356,7 @@ fi
 age="$(( $(date +%s) - $(jq -r '.clients.cli.written_at // 0' "$CLAUDE_TIMESTAMP_FACTS") ))"
 asserts "facts: carries a fresh write time" test "$age" -ge 0 -a "$age" -le 5
 
-# /timestamps:configure is asked to diagnose "no colour, not a terminal" from facts the
+# /timestamps:configure is asked to diagnose a problem from facts the
 # hook actually writes, so the entrypoint it inherits from Claude Code has to
 # be one of them, and it is the key rather than a field.
 rm -f "$CLAUDE_TIMESTAMP_FACTS"
@@ -4891,11 +4542,11 @@ is "enabled=off: state is still cleared" "" \
    "$(find "$(ct_state_dir)" -name 'off-3*' 2>/dev/null)"
 
 # The facts file must still be written, or /timestamps:configure could never turn the
-# plugin back on. COLOR=banana is pinned alongside ENABLED=off so a config
+# plugin back on. CONTEXT_FORMAT=banana is pinned alongside ENABLED=off so a config
 # problem exists that would otherwise produce a systemMessage -- proving
 # silence here comes from the ENABLED guard, not from there being nothing to
 # report.
-fresh 'ENABLED=off' 'COLOR=banana'
+fresh 'ENABLED=off' 'CONTEXT_FORMAT=banana'
 rm -f "$CLAUDE_TIMESTAMP_FACTS"
 out="$(printf '{"session_id":"off-4"}' | bash "$SCRIPTS/session-start.sh")"
 asserts "enabled=off: facts are still published" test -r "$CLAUDE_TIMESTAMP_FACTS"
@@ -5366,7 +5017,7 @@ skip "width: a combining accent draws no column of its own" \
 # column. Measured through the wizard rather than asserted against fixed text,
 # because the markers contain the current clock.
 fresh
-dw_out="$(printf 'off\nlocal\nshort\non\n30\n0\noff\noff\ncyan\n\nfalse\nn\n' \
+dw_out="$(printf 'off\nlocal\nshort\non\n30\n0\noff\noff\n\nfalse\nn\n' \
   | bash "$SCRIPTS/setup.sh" 2>/dev/null)"
 dw_cols=""
 # The expected column is derived from constants, not from _ct_display_width, so
@@ -5783,11 +5434,11 @@ rm -rf "$WA"; mkdir -p "$WA"
 # the text because `$(cat ...)` eats trailing newlines: a writer that appended
 # one of its own would still satisfy the text comparison alone, and the config
 # file is read back by a parser that is sensitive to what its last line is.
-printf '%s\n' 'COLOR=cyan' 'TZ=Asia/Tokyo' | _ct_write_atomic "$WA/new.conf"
+printf '%s\n' 'CONTEXT_FORMAT=12h' 'TZ=Asia/Tokyo' | _ct_write_atomic "$WA/new.conf"
 is "atomic write: a new file reports success" "0" "$?"
-is "atomic write: stdin lands verbatim" "COLOR=cyan
+is "atomic write: stdin lands verbatim" "CONTEXT_FORMAT=12h
 TZ=Asia/Tokyo" "$(cat "$WA/new.conf")"
-is "atomic write: and nothing is added to it" "25" \
+is "atomic write: and nothing is added to it" "33" \
    "$(LC_ALL=C wc -c < "$WA/new.conf" | tr -d ' ')"
 
 # The property this function exists for, and the reason the config writers do
@@ -5797,13 +5448,13 @@ is "atomic write: and nothing is added to it" "25" \
 # directory entry, so that reader keeps the whole OLD file rather than watching
 # its own file shrink to nothing. Written the same way the --project case at
 # the top of "writing a project config" does it.
-printf '%s\n' 'COLOR=cyan' > "$WA/live.conf"
+printf '%s\n' 'CONTEXT_FORMAT=12h' > "$WA/live.conf"
 exec 9< "$WA/live.conf"
-printf '%s\n' 'COLOR=green' 'MARKER=%time' | _ct_write_atomic "$WA/live.conf"
+printf '%s\n' 'CONTEXT_FORMAT=iso' 'MARKER=%time' | _ct_write_atomic "$WA/live.conf"
 wa_open="$(cat <&9)"
 exec 9<&-
-is "atomic write: a reader holding the old file still reads it whole" "COLOR=cyan" "$wa_open"
-is "atomic write: while the path now names the new file" "COLOR=green
+is "atomic write: a reader holding the old file still reads it whole" "CONTEXT_FORMAT=12h" "$wa_open"
+is "atomic write: while the path now names the new file" "CONTEXT_FORMAT=iso
 MARKER=%time" "$(cat "$WA/live.conf")"
 
 # The temp is an implementation detail and must not outlive the call. One left
@@ -5832,17 +5483,17 @@ is "atomic write: and the target is zero bytes" "0" \
 # write_project_config ends with `printf '%s' "$out"`, so whether the file ends
 # in a newline is decided by the caller. This function may not decide it: the
 # length pins that nothing was appended, the text pins that nothing was lost.
-printf 'COLOR=cyan' | _ct_write_atomic "$WA/nonl.conf"
-is "atomic write: a payload with no trailing newline keeps its length" "10" \
+printf 'CONTEXT_FORMAT=12h' | _ct_write_atomic "$WA/nonl.conf"
+is "atomic write: a payload with no trailing newline keeps its length" "18" \
    "$(LC_ALL=C wc -c < "$WA/nonl.conf" | tr -d ' ')"
-is "atomic write: and keeps its content" "COLOR=cyan" "$(cat "$WA/nonl.conf")"
+is "atomic write: and keeps its content" "CONTEXT_FORMAT=12h" "$(cat "$WA/nonl.conf")"
 
 # The temp is created beside the target on purpose -- a rename across
 # filesystems is not atomic -- which means a target whose parent is missing
 # cannot be staged anywhere. That has to be a clean failure, not a half-written
 # file somewhere else.
 rm -rf "$WA/absent"
-printf '%s\n' 'COLOR=cyan' | bash "$wa_runner" "$WA/absent/sub.conf" 2>/dev/null
+printf '%s\n' 'CONTEXT_FORMAT=12h' | bash "$wa_runner" "$WA/absent/sub.conf" 2>/dev/null
 is "atomic write: a missing parent directory returns 1" "1" "$?"
 refutes "atomic write: and nothing is created on the way" test -e "$WA/absent"
 
@@ -5855,12 +5506,12 @@ refutes "atomic write: and nothing is created on the way" test -e "$WA/absent"
 # so this needs an unprivileged user and a filesystem that has mode bits at all.
 if [ "$(id -u)" != "0" ] && [ "$CT_HAS_MODES" = "1" ]; then
   rm -rf "$WA/ro"; mkdir -p "$WA/ro"
-  printf '%s\n' 'COLOR=cyan' > "$WA/ro/keep.conf"
+  printf '%s\n' 'CONTEXT_FORMAT=12h' > "$WA/ro/keep.conf"
   chmod 500 "$WA/ro"
-  printf '%s\n' 'COLOR=green' | bash "$wa_runner" "$WA/ro/keep.conf" 2>/dev/null
+  printf '%s\n' 'CONTEXT_FORMAT=iso' | bash "$wa_runner" "$WA/ro/keep.conf" 2>/dev/null
   is "atomic write: an unwritable parent directory returns 1" "1" "$?"
   chmod 700 "$WA/ro"
-  is "atomic write: and the target keeps what it had" "COLOR=cyan" "$(cat "$WA/ro/keep.conf")"
+  is "atomic write: and the target keeps what it had" "CONTEXT_FORMAT=12h" "$(cat "$WA/ro/keep.conf")"
   wa_left=""
   for wa_f in "$WA/ro"/*.conf.*; do
     [ -e "$wa_f" ] && wa_left="$wa_left ${wa_f##*/}"
@@ -5884,38 +5535,38 @@ fi
 # throws the new settings away, so the write has to resolve the link first.
 if [ "$CT_HAS_SYMLINKS" = "1" ]; then
   rm -rf "$WA/link"; mkdir -p "$WA/link"
-  printf '%s\n' 'COLOR=cyan' > "$WA/link/real.conf"
+  printf '%s\n' 'CONTEXT_FORMAT=12h' > "$WA/link/real.conf"
   ln -s "$WA/link/real.conf" "$WA/link/alias.conf"
-  printf '%s\n' 'COLOR=green' | _ct_write_atomic "$WA/link/alias.conf"
+  printf '%s\n' 'CONTEXT_FORMAT=iso' | _ct_write_atomic "$WA/link/alias.conf"
   asserts "atomic write: a symlinked target stays a symlink" \
           test -L "$WA/link/alias.conf"
   is "atomic write: and the file it points at receives the new content" \
-     "COLOR=green" "$(cat "$WA/link/real.conf")"
+     "CONTEXT_FORMAT=iso" "$(cat "$WA/link/real.conf")"
 
   # A relative target is relative to the directory the link sits in, not to the
   # working directory the wizard happens to be run from. Resolving it against
   # the wrong one writes a new file next to the caller and leaves the config
   # untouched, which looks exactly like success.
   rm -rf "$WA/link"; mkdir -p "$WA/link/inner"
-  printf '%s\n' 'COLOR=cyan' > "$WA/link/inner/real.conf"
+  printf '%s\n' 'CONTEXT_FORMAT=12h' > "$WA/link/inner/real.conf"
   ln -s real.conf "$WA/link/inner/alias.conf"
-  ( cd "$WA" && printf '%s\n' 'COLOR=green' | _ct_write_atomic "link/inner/alias.conf" )
+  ( cd "$WA" && printf '%s\n' 'CONTEXT_FORMAT=iso' | _ct_write_atomic "link/inner/alias.conf" )
   asserts "atomic write: a relative link stays a symlink" \
           test -L "$WA/link/inner/alias.conf"
   is "atomic write: and resolves against the link's own directory" \
-     "COLOR=green" "$(cat "$WA/link/inner/real.conf")"
+     "CONTEXT_FORMAT=iso" "$(cat "$WA/link/inner/real.conf")"
   refutes "atomic write: and writes nothing beside the caller" \
           test -e "$WA/real.conf"
 
   # A chain has to be followed to its end. Stopping one hop in would write the
   # middle link, replacing it and detaching the rest of the chain.
   rm -rf "$WA/link"; mkdir -p "$WA/link"
-  printf '%s\n' 'COLOR=cyan' > "$WA/link/real.conf"
+  printf '%s\n' 'CONTEXT_FORMAT=12h' > "$WA/link/real.conf"
   ln -s real.conf  "$WA/link/mid.conf"
   ln -s mid.conf   "$WA/link/alias.conf"
-  printf '%s\n' 'COLOR=green' | _ct_write_atomic "$WA/link/alias.conf"
+  printf '%s\n' 'CONTEXT_FORMAT=iso' | _ct_write_atomic "$WA/link/alias.conf"
   is "atomic write: a chain of links reaches the file at the end" \
-     "COLOR=green" "$(cat "$WA/link/real.conf")"
+     "CONTEXT_FORMAT=iso" "$(cat "$WA/link/real.conf")"
   asserts "atomic write: and every link in the chain survives" \
           test -L "$WA/link/alias.conf" -a -L "$WA/link/mid.conf"
 
@@ -5945,11 +5596,11 @@ fi
 rm -rf "$WA/race"; mkdir -p "$WA/race"
 wa_race="$WA/race/config.conf"
 wa_a="ENABLED=on
-COLOR=cyan
+CONTEXT_FORMAT=12h
 TZ=Asia/Tokyo
 MARKER=%time"
 wa_b="ENABLED=off
-COLOR=green
+CONTEXT_FORMAT=iso
 TZ=Europe/Paris
 MARKER=%date"
 wa_torn=""
@@ -5961,7 +5612,7 @@ for wa_round in 1 2 3 4 5 6 7 8; do
   wa_p2=$!
   wait "$wa_p1"; wait "$wa_p2"
   wa_got="$(cat "$wa_race")"
-  for wa_key in ENABLED COLOR TZ MARKER; do
+  for wa_key in ENABLED CONTEXT_FORMAT TZ MARKER; do
     case "$wa_got" in
       *"$wa_key="*) ;;
       *) wa_lost="$wa_lost round$wa_round:$wa_key" ;;
@@ -5980,11 +5631,17 @@ echo "project naming"
 
 proj="$WORK/proj-$$"
 mkdir -p "$proj/repo/deep/deeper/.keep" "$proj/repo/.git" "$proj/loose/sub"
+: > "$proj/repo/.git/HEAD"
 
 is "project: a repository root is named after itself" \
    "repo" "$(ct_project_name "$proj/repo")"
 is "project: a directory inside a repository takes the repository's name" \
    "repo" "$(ct_project_name "$proj/repo/deep/deeper")"
+# Git ignores a .git directory with no HEAD in it, so this does too. The real
+# repository above the stray one still gives the name.
+mkdir -p "$proj/repo/stray/.git" "$proj/repo/stray/inner"
+is "project: an empty .git directory is not a repository" \
+   "repo" "$(ct_project_name "$proj/repo/stray/inner")"
 is "project: an empty cwd is unnamed" \
    "-" "$(ct_project_name "")"
 is "project: the filesystem root is unnamed" \
@@ -5999,14 +5656,14 @@ is "project: a slash-free input still resolves correctly" \
 # The assertion above passes either way -- the walk was always bounded and
 # always fell through to the same right answer, slash-free path or not. What
 # changed is how many times it tested the same directory on the way there.
-# Traced by counting how often the loop actually tests "-d .../.git", the
+# Traced by counting how often the loop actually tests ".../.git/HEAD", the
 # only way to observe that from outside the function: 40 times before this
 # fix (one per step, since the path never got any shorter), once after.
 pn_walk_steps="$(bash -c '
   source "'"$SCRIPTS"'/lib/config.sh"
   set -x
   ct_project_name "no-such-project-xyz123" >/dev/null
-' 2>&1 | grep -c -- "-d no-such-project-xyz123/.git")"
+' 2>&1 | grep -c -- "-f no-such-project-xyz123/.git/HEAD")"
 is "project: a slash-free input no longer spins through all 40 steps" \
    "1" "$pn_walk_steps"
 
@@ -6019,6 +5676,7 @@ is "project: a slash-free input no longer spins through all 40 steps" \
 tab_repo="tab"$'\t'"repo"
 nl_repo="nl"$'\n'"repo"
 mkdir -p "$proj/$tab_repo/.git" "$proj/$nl_repo/.git"
+: > "$proj/$tab_repo/.git/HEAD"; : > "$proj/$nl_repo/.git/HEAD"
 is "project: a tab in the directory name becomes an underscore" \
    "tab_repo" "$(ct_project_name "$proj/$tab_repo")"
 is "project: a newline in the directory name becomes an underscore" \
@@ -6028,6 +5686,7 @@ is "project: a newline in the directory name becomes an underscore" \
 # checkout that happens to be named "-" must not come out the same way: every
 # reader of the history's project column treats "-" as the absent sentinel.
 mkdir -p "$proj/-/.git"
+: > "$proj/-/.git/HEAD"
 is "project: a repository literally named \"-\" does not collide with the unnamed sentinel" \
    "_" "$(ct_project_name "$proj/-")"
 
@@ -6040,7 +5699,7 @@ is "project: a repository literally named \"-\" does not collide with the unname
 pn_clean=1
 pn_dir="$proj"
 while [ -n "$pn_dir" ] && [ "$pn_dir" != "/" ]; do
-  if [ -d "$pn_dir/.git" ] || [ -f "$pn_dir/.git" ]; then pn_clean=0; break; fi
+  if [ -f "$pn_dir/.git/HEAD" ] || [ -f "$pn_dir/.git" ]; then pn_clean=0; break; fi
   pn_dir="${pn_dir%/*}"
 done
 mkdir -p "$proj/loose/-"
@@ -6077,6 +5736,7 @@ fi
 fake_home="$WORK/fake-home-$$"
 rm -rf "$fake_home"
 mkdir -p "$fake_home/.git" "$fake_home/work"
+: > "$fake_home/.git/HEAD"
 is "project: the walk stops at \$HOME and does not report its basename" \
    "work" "$(HOME="$fake_home" ct_project_name "$fake_home/work")"
 is "project: a cwd equal to \$HOME itself yields the unnamed sentinel" \
@@ -6290,6 +5950,7 @@ hc_run() {
 
 hc_repo="$WORK/hc-repo"
 mkdir -p "$hc_repo/.git"
+: > "$hc_repo/.git/HEAD"
 
 hc_run "PROJECTS=off"$'\n'"TOOL_TIMING=off" "$hc_repo"
 is "columns: both off writes six fields" \
@@ -7925,7 +7586,7 @@ if command -v jq >/dev/null 2>&1; then
   # a home just above the project so the search stops there.
   pn_json="$(cd "$WORK/proj-p" && env -u CLAUDE_TIMESTAMP_CONFIG HOME="$WORK" CLAUDE_CODE_SESSION_ID=pn bash "$SCRIPTS/setup.sh" --pane)"
   is "pane report: a setting the project pins" "7 true" "$(pn_q '.config[] | select(.key == "SLOW_AFTER") | "\(.value) \(.pinned)"')"
-  is "pane report: one it does not" "false" "$(pn_q '.config[] | select(.key == "COLOR") | .pinned')"
+  is "pane report: one it does not" "false" "$(pn_q '.config[] | select(.key == "CONTEXT_FORMAT") | .pinned')"
   contains "pane report: the project config is named" "proj-p/.claude/claude-timestamp.conf" "$(pn_q '.project_config')"
   rm -rf "$WORK/proj-p/.claude"
 
@@ -7947,14 +7608,14 @@ echo "setup: one setting, one line"
 # --only changes the lines of the settings named and nothing else: the pane
 # writes through it, and a full rewrite would pin every default a person
 # never chose at the value it happens to have today.
-printf '# mine\nCOLOR=cyan\n\n# a note I wrote\nSLOW_AFTER=300\nFUTURE_KEY=kept\n' > "$CLAUDE_TIMESTAMP_CONFIG"
+printf '# mine\nCONTEXT_FORMAT=12h\n\n# a note I wrote\nSLOW_AFTER=300\nFUTURE_KEY=kept\n' > "$CLAUDE_TIMESTAMP_CONFIG"
 bash "$SCRIPTS/setup.sh" --only --tool-timing=on >/dev/null 2>&1; on_rc=$?
 is "only: exits 0" "0" "$on_rc"
 is "only: the setting is added on a line of its own" "TOOL_TIMING=on" "$(tail -n 1 "$CLAUDE_TIMESTAMP_CONFIG")"
-is "only: every other line is as it was" "# mine|COLOR=cyan||# a note I wrote|SLOW_AFTER=300|FUTURE_KEY=kept|TOOL_TIMING=on" \
+is "only: every other line is as it was" "# mine|CONTEXT_FORMAT=12h||# a note I wrote|SLOW_AFTER=300|FUTURE_KEY=kept|TOOL_TIMING=on" \
   "$(tr '\n' '|' < "$CLAUDE_TIMESTAMP_CONFIG" | sed 's/|$//')"
-bash "$SCRIPTS/setup.sh" --only --color=red >/dev/null 2>&1
-is "only: a setting already there is changed where it stands" "# mine|COLOR=red||# a note I wrote|SLOW_AFTER=300|FUTURE_KEY=kept|TOOL_TIMING=on" \
+bash "$SCRIPTS/setup.sh" --only --context=short >/dev/null 2>&1
+is "only: a setting already there is changed where it stands" "# mine|CONTEXT_FORMAT=short||# a note I wrote|SLOW_AFTER=300|FUTURE_KEY=kept|TOOL_TIMING=on" \
   "$(tr '\n' '|' < "$CLAUDE_TIMESTAMP_CONFIG" | sed 's/|$//')"
 bash "$SCRIPTS/setup.sh" --only --slow-after=45 --elapsed=off >/dev/null 2>&1
 is "only: several settings in one run" "SLOW_AFTER=45 ELAPSED=off" \
@@ -7968,9 +7629,9 @@ is "only: the word for an empty value writes it empty" "TZ=" "$(grep '^TZ=' "$CL
 bash "$SCRIPTS/setup.sh" --only --marker='%time ' >/dev/null 2>&1
 ct_load_config
 is "only: a value whose edges matter comes back whole" "[%time ]" "[$CT_MARKER_TEMPLATE]"
-printf 'COLOR=cyan\n  COLOR = blue\n' > "$CLAUDE_TIMESTAMP_CONFIG"
-bash "$SCRIPTS/setup.sh" --only --color=green >/dev/null 2>&1
-is "only: a setting written twice is left once" "COLOR=green" "$(tr '\n' '|' < "$CLAUDE_TIMESTAMP_CONFIG" | sed 's/|$//')"
+printf 'CONTEXT_FORMAT=12h\n  CONTEXT_FORMAT = short\n' > "$CLAUDE_TIMESTAMP_CONFIG"
+bash "$SCRIPTS/setup.sh" --only --context=iso >/dev/null 2>&1
+is "only: a setting written twice is left once" "CONTEXT_FORMAT=iso" "$(tr '\n' '|' < "$CLAUDE_TIMESTAMP_CONFIG" | sed 's/|$//')"
 rm -f "$CLAUDE_TIMESTAMP_CONFIG"
 bash "$SCRIPTS/setup.sh" --only --live=off >/dev/null 2>&1
 is "only: no file yet, one is made with just that" "# claude-timestamp configuration|LIVE=off" "$(tr '\n' '|' < "$CLAUDE_TIMESTAMP_CONFIG" | sed 's/|$//')"

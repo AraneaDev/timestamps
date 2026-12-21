@@ -13,7 +13,7 @@ hero:
       link: /panel
 ---
 
-![Three turns in Claude Code with timestamps and the slowest reply highlighted](../assets/timestamps.webp)
+![Three turns in Claude Code with timestamps, the slowest reply naming its tool](../assets/timestamps.webp)
 
 ## Read one slow reply
 
