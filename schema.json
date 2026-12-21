@@ -36,82 +36,11 @@
       "type": "format",
       "describes": "clock format of the time Claude is told"
     },
-    "COLOR": {
-      "default": "cyan",
-      "validator": "ct_is_valid_color",
-      "aliases": ["off", "grey"],
-      "values": [
-        "none",
-        "dim",
-        "gray",
-        "red",
-        "green",
-        "yellow",
-        "blue",
-        "magenta",
-        "cyan"
-      ],
-      "describes": "colour of the marker; NO_COLOR disables colour regardless"
-    },
     "MARKER": {
       "default": "[{%date }%time{ %elapsed}{ · %tool}]",
       "validator": "ct_is_valid_marker",
       "type": "template",
       "describes": "the marker's layout; %time %elapsed %tool %date are the parts, a {...} group holds at least one part and disappears when every part inside it is empty, and groups do not nest"
-    },
-    "TIME_COLOR": {
-      "default": "",
-      "validator": "ct_is_valid_part_color",
-      "aliases": ["off", "grey"],
-      "values": [
-        "",
-        "none",
-        "dim",
-        "gray",
-        "red",
-        "green",
-        "yellow",
-        "blue",
-        "magenta",
-        "cyan"
-      ],
-      "describes": "colour of %time and %date; empty inherits COLOR"
-    },
-    "ELAPSED_COLOR": {
-      "default": "",
-      "validator": "ct_is_valid_part_color",
-      "aliases": ["off", "grey"],
-      "values": [
-        "",
-        "none",
-        "dim",
-        "gray",
-        "red",
-        "green",
-        "yellow",
-        "blue",
-        "magenta",
-        "cyan"
-      ],
-      "describes": "colour of %elapsed; SLOW_COLOR still wins once a turn crosses SLOW_AFTER"
-    },
-    "TOOL_COLOR": {
-      "default": "",
-      "validator": "ct_is_valid_part_color",
-      "aliases": ["off", "grey"],
-      "values": [
-        "",
-        "none",
-        "dim",
-        "gray",
-        "red",
-        "green",
-        "yellow",
-        "blue",
-        "magenta",
-        "cyan"
-      ],
-      "describes": "colour of %tool; empty inherits COLOR"
     },
     "ELAPSED": {
       "default": "on",
@@ -127,24 +56,7 @@
       "validator": "ct_is_seconds",
       "type": "seconds",
       "zero": "disables",
-      "describes": "colour the duration once a turn takes at least this many seconds"
-    },
-    "SLOW_COLOR": {
-      "default": "yellow",
-      "validator": "ct_is_valid_color",
-      "aliases": ["off", "grey"],
-      "values": [
-        "none",
-        "dim",
-        "gray",
-        "red",
-        "green",
-        "yellow",
-        "blue",
-        "magenta",
-        "cyan"
-      ],
-      "describes": "colour used for the duration of a slow turn"
+      "describes": "name the slowest tool, through %tool in MARKER, once a turn takes at least this many seconds; needs TOOL_TIMING"
     },
     "IDLE_AFTER": {
       "default": "3600",

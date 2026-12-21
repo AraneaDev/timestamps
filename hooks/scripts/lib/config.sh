@@ -147,15 +147,10 @@ _ct_read_config_file() {
       TZ)             CT_TZ="$value" ;;
       DISPLAY_FORMAT) CT_DISPLAY_FORMAT="$value" ;;
       CONTEXT_FORMAT) CT_CONTEXT_FORMAT="$value" ;;
-      COLOR)          CT_COLOR="$value" ;;
       MARKER)         CT_MARKER_TEMPLATE="$value" ;;
-      TIME_COLOR)     CT_TIME_COLOR="$value" ;;
-      ELAPSED_COLOR)  CT_ELAPSED_COLOR="$value" ;;
-      TOOL_COLOR)     CT_TOOL_COLOR="$value" ;;
       ELAPSED)        CT_ELAPSED="$value" ;;
       DATE_ROLLOVER)  CT_DATE_ROLLOVER="$value" ;;
       SLOW_AFTER)     CT_SLOW_AFTER="$value" ;;
-      SLOW_COLOR)     CT_SLOW_COLOR="$value" ;;
       IDLE_AFTER)     CT_IDLE_AFTER="$value" ;;
       SUMMARY)        CT_SUMMARY="$value" ;;
       SUBAGENTS)      CT_SUBAGENTS="$value" ;;
@@ -183,14 +178,9 @@ ct_load_config() {
   CT_TZ=""                    # empty = machine local time
   CT_DISPLAY_FORMAT="24h"     # preset name or raw strftime
   CT_CONTEXT_FORMAT="24h"
-  CT_COLOR="cyan"
   CT_MARKER_TEMPLATE='[{%date }%time{ %elapsed}{ · %tool}]'
-  CT_TIME_COLOR=""            # empty = inherit COLOR
-  CT_ELAPSED_COLOR=""
-  CT_TOOL_COLOR=""
   CT_ELAPSED="on"
   CT_SLOW_AFTER="60"          # seconds; 0 disables
-  CT_SLOW_COLOR="yellow"
   CT_IDLE_AFTER="3600"        # seconds; 0 disables
   CT_DATE_ROLLOVER="on"
   CT_SUMMARY="on"
@@ -248,7 +238,6 @@ ct_load_config() {
 # Validators. These live here rather than in setup.sh because both the loader
 # and the setup script need the same answer to "is this a usable value", and
 # two copies of that question drift apart.
-ct_is_valid_color()  { case "${1:-}" in none|off|dim|gray|grey|red|green|yellow|blue|magenta|cyan) return 0 ;; *) return 1 ;; esac; }
 # A control character is rejected everywhere a value can reach the config file,
 # because write_config interpolates values into KEY=value with no escaping: a
 # newline writes a second line the parser reads back as a real setting, and one
@@ -267,10 +256,6 @@ ct_is_seconds()      { case "${1:-}" in ''|*[!0-9]*) return 1 ;; *) [ "${#1}" -l
 ct_is_history_limit() { ct_is_seconds "${1:-}" && [ "${1:-0}" -ge 1 ]; }
 ct_is_onoff()        { case "${1:-}" in on|off) return 0 ;; *) return 1 ;; esac; }
 ct_is_bool()         { case "${1:-}" in true|false) return 0 ;; *) return 1 ;; esac; }
-
-# A part colour may be empty, which means inherit COLOR. Every other value is a
-# colour name, so this is ct_is_valid_color plus the empty string.
-ct_is_valid_part_color() { [ -z "${1:-}" ] && return 0; ct_is_valid_color "${1:-}"; }
 
 # A pinned zone is checked for shape here and for whether this platform can
 # honour it separately, because those are different failures with different
@@ -320,12 +305,7 @@ ct_validate_config() {
   _ct_require TZ             ct_is_valid_tz     ""
   _ct_require DISPLAY_FORMAT ct_is_valid_format 24h
   _ct_require CONTEXT_FORMAT ct_is_valid_format 24h
-  _ct_require COLOR          ct_is_valid_color  cyan
   _ct_require MARKER_TEMPLATE ct_is_valid_marker '[{%date }%time{ %elapsed}{ · %tool}]' MARKER
-  _ct_require TIME_COLOR      ct_is_valid_part_color  ""
-  _ct_require ELAPSED_COLOR   ct_is_valid_part_color  ""
-  _ct_require TOOL_COLOR      ct_is_valid_part_color  ""
-  _ct_require SLOW_COLOR     ct_is_valid_color  yellow
   _ct_require SLOW_AFTER     ct_is_seconds      60
   _ct_require IDLE_AFTER     ct_is_seconds      3600
   _ct_require ELAPSED        ct_is_onoff        on
@@ -574,101 +554,6 @@ ct_resume_note() {
   printf '%s %s ago (%s %s).' "$label" "$(ct_humanize_gap "$gap")" "$day" "$clock"
 }
 
-# The escape sequence for a colour, assigned rather than printed so a caller on
-# the hot path pays no subshell. Sets _CT_SEQ, which is empty when the colour is
-# off, unknown, or disabled by NO_COLOR.
-ct_color_seq() {
-  _CT_SEQ=""
-  # https://no-color.org -- any non-empty value disables color. Checked before
-  # FORCE_COLOR, which is deliberately the opposite of the common convention
-  # (chalk and similar give FORCE_COLOR priority): the README promises NO_COLOR
-  # disables colour regardless of everything else, and demoting it here would
-  # quietly break that documented guarantee.
-  [ -n "${NO_COLOR:-}" ] && return 0
-  if [ -z "${FORCE_COLOR:-}" ]; then
-    # Escape codes only help where something interprets them. Claude Code sets
-    # CLAUDE_CODE_ENTRYPOINT and a hook inherits it as any child process would;
-    # "cli" is a real terminal, so it is the only value that earns colour
-    # here. Unset also earns colour: an older Claude Code that predates this
-    # variable, or setup.sh run directly as `bash setup.sh`, must not lose
-    # colour on upgrade or in the wizard. Every other value, including ones
-    # that do not exist yet (claude-vscode, claude-desktop, sdk-*, bench,
-    # remote, ...), gets plain text -- colour missing where it might have
-    # worked is the safe failure, not escape codes on every message.
-    # A single dash, not :-: unset and set-but-empty are different signals and
-    # must not be collapsed. Unset is the backward-compatibility carve-out (an
-    # older Claude Code, or setup.sh run directly, never set this variable at
-    # all). A set-but-empty value means something deliberately assigned it and
-    # produced a non-cli result, so it falls through to "*" like any other
-    # non-cli value rather than being treated as unset.
-    case "${CLAUDE_CODE_ENTRYPOINT-cli}" in
-      cli) : ;;
-      *) return 0 ;;
-    esac
-  fi
-  case "${1:-}" in
-    dim)       _CT_SEQ=$'\033[2m' ;;
-    gray|grey) _CT_SEQ=$'\033[90m' ;;
-    red)       _CT_SEQ=$'\033[31m' ;;
-    green)     _CT_SEQ=$'\033[32m' ;;
-    yellow)    _CT_SEQ=$'\033[33m' ;;
-    blue)      _CT_SEQ=$'\033[34m' ;;
-    magenta)   _CT_SEQ=$'\033[35m' ;;
-    cyan)      _CT_SEQ=$'\033[36m' ;;
-  esac
-  return 0
-}
-
-ct_color_start() {
-  ct_color_seq "${1:-}"
-  printf '%s' "$_CT_SEQ"
-}
-
-# Paint one part of the marker and restore the base colour afterwards, so the
-# literal text around it keeps its own styling.
-#
-# An empty part stays empty rather than becoming a bare escape sequence. The
-# renderer decides whether a part is present by testing whether it is empty, and
-# a lone colour code would read as present and leave its separator behind.
-ct_paint_part() {
-  local color="${1:-}" text="${2:-}" base="${3:-}"
-  local seq base_seq
-  _CT_PART=""
-  [ -n "$text" ] || return 0
-  ct_color_seq "$color"; seq="$_CT_SEQ"
-  ct_color_seq "$base";  base_seq="$_CT_SEQ"
-  if [ -n "$seq" ]; then
-    _CT_PART="${seq}${text}"$'\033[0m'"${base_seq}"
-  else
-    _CT_PART="$text"
-  fi
-  return 0
-}
-
-ct_color_end() {
-  ct_color_seq "${1:-}"
-  [ -n "$_CT_SEQ" ] && printf '%s' $'\033[0m'
-  return 0
-}
-
-ct_is_color() { ct_color_seq "${1:-}"; [ -n "$_CT_SEQ" ]; }
-
-# Wrap text in a color, or return it untouched when that color is off. Keeps
-# callers from having to pair start and end themselves.
-#
-# Through ct_color_seq rather than ct_color_start, because these run on the
-# message path and a command substitution costs a process each time. That is
-# the reason ct_color_seq exists.
-ct_paint() {
-  local color="$1" text="$2" seq
-  ct_color_seq "$color"; seq="$_CT_SEQ"
-  if [ -n "$seq" ]; then
-    printf '%s%s%s' "$seq" "$text" $'\033[0m'
-  else
-    printf '%s' "$text"
-  fi
-}
-
 # --- marker templates -------------------------------------------------------
 #
 # MARKER is a layout: literal text, four placeholders, and groups. A group is
@@ -796,8 +681,8 @@ _ct_all_empty() {
 
 # Render TEMPLATE with the four parts, into CT_MARKER.
 #
-# The parts arrive already painted, so this function knows nothing about colour;
-# an absent part is the empty string, which is how a group learns it should
+# The marker is plain text. Claude Code prints an escape sequence in
+# displayContent as visible characters, so nothing here may add one. An absent part is the empty string, which is how a group learns it should
 # vanish. It assigns rather than printing, because message-display.sh writes
 # JSON to stdout and a helper that printed would corrupt the hook's output.
 #
@@ -1044,7 +929,9 @@ _ct_project_basename() {
 #
 # ".git" is tested as both a directory and a file: a linked git worktree's
 # .git is a file, not a directory, and a checkout opened as a worktree would
-# otherwise never be recognised as one.
+# otherwise never be recognised as one. A directory counts only with a HEAD in
+# it, as it does for git: a stray empty /tmp/.git once made every project
+# under /tmp report itself as "tmp".
 ct_project_name() {
   local dir="$1" steps=0 base next home
   case "$dir" in
@@ -1072,7 +959,7 @@ ct_project_name() {
     # case is handled separately, right where the fallback re-derives its
     # basename from the original argument.
     [ -n "$home" ] && [ "$dir" = "$home" ] && break
-    if [ -d "$dir/.git" ] || [ -f "$dir/.git" ]; then
+    if [ -f "$dir/.git/HEAD" ] || [ -f "$dir/.git" ]; then
       base="${dir##*/}"
       _ct_project_basename "$base"
       return 0

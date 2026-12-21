@@ -4,7 +4,7 @@
 # Two entry points, one code path:
 #
 #   setup.sh                     interactive wizard, previews each choice
-#   setup.sh --tz=CET --color=none   non-interactive write, no prompts
+#   setup.sh --tz=CET --elapsed=off   non-interactive write, no prompts
 #
 # The non-interactive form exists because the /timestamps:configure slash command cannot
 # drive an interactive prompt -- Claude Code's Bash tool has no interactive
@@ -12,7 +12,7 @@
 # script with flags. Same script, same validation, same config file.
 #
 # Any flag switches off the wizard. Unspecified settings keep their current
-# value rather than reverting to defaults, so `--color=none` changes exactly
+# value rather than reverting to defaults, so `--elapsed=off` changes exactly
 # one thing.
 set -euo pipefail
 
@@ -82,22 +82,15 @@ Flags
   --tz=ZONE                   IANA timezone (Europe/Amsterdam), or "local".
   --display=FORMAT            24h | short | 12h | iso | any strftime string.
   --context=FORMAT            Same values; used for the model-facing time.
-  --color=COLOR               none | dim | gray | cyan | blue | green
                               | yellow | magenta | red.
   --marker=TEMPLATE           The marker's layout. %time %elapsed %tool %date
                               are the parts; a {...} group holds at least one
                               of them and disappears when every part inside it
                               is empty.
-  --time-color=COLOR          Colour of %time and %date. inherit follows
-                              --color, which is also the default.
-  --elapsed-color=COLOR       Colour of %elapsed, or inherit. A slow turn
-                              still uses --slow-color.
-  --tool-color=COLOR          Colour of %tool. inherit follows --color, which
-                              is also the default.
   --elapsed=on|off            Show how long the turn took.
-  --slow-after=SECONDS        Colour the duration once a turn takes this long
+  --slow-after=SECONDS        Name the slowest tool, through %tool in --marker,
+                              once a turn takes this long
                               (0 disables).
-  --slow-color=COLOR          Colour used for a slow turn.
   --idle-after=SECONDS        Mark a gap between messages this long (0 disables).
   --date-rollover=on|off      Show the date when a session crosses midnight.
   --summary=on|off            Report session totals when the session ends.
@@ -173,20 +166,14 @@ USAGE
 # The empty policy is what a flag given as `--x=` with nothing after it means:
 #   ignore  not named at all, which is what every flag but the four below did
 #   value   a real empty value; an empty MARKER is legal and renders no prefix
-#   error   refused, because this flag's empty value already means "inherit"
 CT_FLAG_TABLE="
 enabled         ENABLED         CT_ENABLED          ct_is_onoff             -        ignore
 tz              TZ              CT_TZ               ct_is_valid_tz          local    ignore
 display         DISPLAY_FORMAT  CT_DISPLAY_FORMAT   ct_is_valid_format      -        ignore
 context         CONTEXT_FORMAT  CT_CONTEXT_FORMAT   ct_is_valid_format      -        ignore
-color           COLOR           CT_COLOR            ct_is_valid_color       -        ignore
 marker          MARKER          CT_MARKER_TEMPLATE  ct_is_valid_marker      -        value
-time-color      TIME_COLOR      CT_TIME_COLOR       ct_is_valid_part_color  inherit  error
-elapsed-color   ELAPSED_COLOR   CT_ELAPSED_COLOR    ct_is_valid_part_color  inherit  error
-tool-color      TOOL_COLOR      CT_TOOL_COLOR       ct_is_valid_part_color  inherit  error
 elapsed         ELAPSED         CT_ELAPSED          ct_is_onoff             -        ignore
 slow-after      SLOW_AFTER      CT_SLOW_AFTER       ct_is_seconds           -        ignore
-slow-color      SLOW_COLOR      CT_SLOW_COLOR       ct_is_valid_color       -        ignore
 idle-after      IDLE_AFTER      CT_IDLE_AFTER       ct_is_seconds           -        ignore
 date-rollover   DATE_ROLLOVER   CT_DATE_ROLLOVER    ct_is_onoff             -        ignore
 summary         SUMMARY         CT_SUMMARY          ct_is_onoff             -        ignore
@@ -227,10 +214,6 @@ _ct_say_invalid() {
     ct_is_history_limit)
       echo "$label must be a whole number of 1 or more, got '$value'." >&2
       echo "To keep no history at all, use --history=off." >&2 ;;
-    ct_is_valid_color)
-      echo "Unknown color '$value'. Pick: none dim gray red green yellow blue magenta cyan." >&2 ;;
-    ct_is_valid_part_color)
-      echo "Unknown colour '$value'. Pick: none dim gray red green yellow blue magenta cyan, or 'inherit' to follow --color." >&2 ;;
     ct_is_valid_format)
       echo "$label must be 24h, short, 12h, iso, or a strftime string containing %, got '$value'." >&2 ;;
     ct_is_valid_marker)
@@ -269,12 +252,6 @@ valid_tz() {
   fi
 }
 
-valid_color() {
-  ct_is_valid_color "$1" && return 0
-  _ct_say_invalid ct_is_valid_color color "$1"
-  return 1
-}
-
 valid_marker() {
   ct_is_valid_marker "$1" && return 0
   _ct_say_invalid ct_is_valid_marker marker "$1"
@@ -292,26 +269,19 @@ valid_seconds() {
 # Draw the marker exactly as message-display.sh would, so a preview is not a
 # separate implementation that can drift from the real thing.
 preview() {
-  local sample=134 elapsed elapsed_color p_time p_elapsed p_tool
-  ct_paint_part "$CT_TIME_COLOR" "$(ct_now "$CT_DISPLAY_FORMAT")" "$CT_COLOR"; p_time="$_CT_PART"
+  local sample=134 p_time p_elapsed p_tool
+  p_time="$(ct_now "$CT_DISPLAY_FORMAT")"
   p_elapsed=""
   if [ "$CT_ELAPSED" = "on" ]; then
-    elapsed="$(ct_format_elapsed "$sample")"
-    elapsed_color="$CT_ELAPSED_COLOR"
-    # Mirrors the slow-turn branch in message-display.sh, so a preview showing
-    # an unpainted duration always means the threshold really was not crossed.
-    if [ "$CT_SLOW_AFTER" -gt 0 ] 2>/dev/null && [ "$sample" -ge "$CT_SLOW_AFTER" ]; then
-      elapsed_color="$CT_SLOW_COLOR"
-    fi
-    ct_paint_part "$elapsed_color" "$elapsed" "$CT_COLOR"; p_elapsed="$_CT_PART"
+    p_elapsed="$(ct_format_elapsed "$sample")"
   fi
   p_tool=""
   if [ "$CT_TOOL_TIMING" = "on" ]; then
-    ct_paint_part "$CT_TOOL_COLOR" "Bash 1m58s" "$CT_COLOR"; p_tool="$_CT_PART"
+    p_tool="Bash 1m58s"
   fi
   ct_render_marker "$CT_MARKER_TEMPLATE" "$p_time" "$p_elapsed" "$p_tool" ""
-  printf '%s%s%s Sure, here is what I found.\n' "$(ct_color_start "$CT_COLOR")" "$CT_MARKER" "$(ct_color_end "$CT_COLOR")"
-  # Every other line in this sample is real: the actual color, the actual
+  printf '%s Sure, here is what I found.\n' "$CT_MARKER"
+  # Every other line in this sample is real: the actual
   # format. This one is not -- with the plugin off, no hook draws it, so a
   # reader who only skims the marker should not walk away thinking it works.
   [ "$CT_ENABLED" = "on" ] || echo "(sample only -- ENABLED=$CT_ENABLED, so no hook actually draws this)"
@@ -1013,12 +983,9 @@ pane_report() {
           kind: (if $values == ["on", "off"] or $values == ["true", "false"] then "toggle"
                  elif ($values | length) > 0 then "choice" else "text" end),
           empty: (if $row[3] == "-" then null else $row[3] end), pinned: ($row[4] == "1")}]')" || config="[]"
-  # The doctor, as it prints, with its colour codes taken out afterwards: the
-  # Doctor tab shows the same findings. Not run under NO_COLOR, which the
-  # doctor would report as the person's own override.
-  # sed strips any colour code that got through; jq here uses no regex builtin,
-  # which a jq built without oniguruma lacks.
-  doctor_lines="$(doctor 2>&1 | sed "s/$(printf '\033')\[[0-9;]*m//g" | jq -R -s -c '
+  # The doctor, as it prints: the Doctor tab shows the same findings. jq here
+  # uses no regex builtin, which a jq built without oniguruma lacks.
+  doctor_lines="$(doctor 2>&1 | jq -R -s -c '
     split("\n") | if (last // "") == "" then .[:-1] else . end')" || doctor_lines="[]"
 
   rc=0
@@ -1231,20 +1198,8 @@ doctor() {
   fi
   echo "  display format  $CT_DISPLAY_FORMAT -> $(ct_now "$CT_DISPLAY_FORMAT")"
   echo "  context format  $CT_CONTEXT_FORMAT -> $(ct_now "$CT_CONTEXT_FORMAT") $(ct_zone)"
-  echo "  color           $CT_COLOR$([ -n "${NO_COLOR:-}" ] && echo " (overridden: NO_COLOR is set)")"
   echo "  marker          $CT_MARKER_TEMPLATE"
-  echo "  part colours    time ${CT_TIME_COLOR:-<inherit>}, elapsed ${CT_ELAPSED_COLOR:-<inherit>}, tool ${CT_TOOL_COLOR:-<inherit>}"
-  # Computed before the echo rather than inside it. bash 3.2, which is what
-  # macOS ships, cannot parse a `case` inside $( ): the first unparenthesised
-  # `)` in a pattern closes the substitution instead of ending the pattern, and
-  # the whole file then fails to parse. Every flag in this script died on it.
-  local entry_note=""
-  case "${CLAUDE_CODE_ENTRYPOINT-cli}" in
-    cli) ;;
-    *) { [ -n "${NO_COLOR:-}" ] || [ -n "${FORCE_COLOR:-}" ]; } ||
-         entry_note=" (colour suppressed: not a terminal session)" ;;
-  esac
-  echo "  entrypoint      ${CLAUDE_CODE_ENTRYPOINT:-<unset>}$entry_note"
+  echo "  entrypoint      ${CLAUDE_CODE_ENTRYPOINT:-<unset>}"
 
   # Whether a marker has ever actually reached the screen from this client.
   # Everything else here describes what the plugin intends to draw; this is the
@@ -1281,7 +1236,7 @@ doctor() {
       ;;
   esac
   echo "  elapsed         $CT_ELAPSED"
-  echo "  slow after      $([ "$CT_SLOW_AFTER" -gt 0 ] 2>/dev/null && echo "${CT_SLOW_AFTER}s in $CT_SLOW_COLOR" || echo "off")"
+  echo "  slow after      $([ "$CT_SLOW_AFTER" -gt 0 ] 2>/dev/null && echo "${CT_SLOW_AFTER}s" || echo "off")"
   echo "  idle marker     $([ "$CT_IDLE_AFTER" -gt 0 ] 2>/dev/null && echo "after ${CT_IDLE_AFTER}s" || echo "off")"
   echo "  date rollover   $CT_DATE_ROLLOVER"
   echo "  summary         $CT_SUMMARY"
@@ -1413,24 +1368,16 @@ TZ=$(conf_value "$CT_TZ")
 DISPLAY_FORMAT=$(conf_value "$CT_DISPLAY_FORMAT")
 CONTEXT_FORMAT=$(conf_value "$CT_CONTEXT_FORMAT")
 
-# none dim gray red green yellow blue magenta cyan. NO_COLOR also disables it.
-COLOR=$CT_COLOR
-
 # The marker's layout. %time %elapsed %tool %date are the parts, and a {...}
 # group disappears when every part inside it is empty.
 MARKER=$(conf_value "$CT_MARKER_TEMPLATE")
 
-# Colour of each part. Empty follows COLOR. A slow turn still uses SLOW_COLOR.
-TIME_COLOR=$CT_TIME_COLOR
-ELAPSED_COLOR=$CT_ELAPSED_COLOR
-TOOL_COLOR=$CT_TOOL_COLOR
-
 # Show how long the turn took, e.g. [14:03 +2m14s].
 ELAPSED=$CT_ELAPSED
 
-# Colour the duration once a turn takes at least this many seconds. 0 disables.
+# Name the slowest tool in the marker, through %tool, once a turn takes at
+# least this many seconds. Needs TOOL_TIMING. 0 disables.
 SLOW_AFTER=$CT_SLOW_AFTER
-SLOW_COLOR=$CT_SLOW_COLOR
 
 # Mark a gap of at least this many seconds between messages. 0 disables.
 IDLE_AFTER=$CT_IDLE_AFTER
@@ -1613,7 +1560,7 @@ write_project_config() {
         # Not named now. Keep it only if this project already pinned it -- and
         # test that by whether the key is present in the file, not by whether
         # the value that comes back is empty. Both an absent key and a key
-        # pinned to the empty string (TZ=, or a colour set to inherit) extract
+        # pinned to the empty string (TZ=, or MARKER=) extract
         # as "", so emptiness alone cannot tell "nothing to keep" from "keep an
         # empty pin"; presence can.
         # A here-string, not a pipe: `grep -q` exits as soon as it finds a
@@ -1687,7 +1634,7 @@ TABLE
   fi
 
   if [ -z "$out" ]; then
-    echo "Nothing to write: name at least one setting, for example --color=none." >&2
+    echo "Nothing to write: name at least one setting, for example --elapsed=off." >&2
     return 1
   fi
 
@@ -1728,11 +1675,9 @@ show_config() {
   echo "  Timezone        ${CT_TZ:-<machine local>}"
   echo "  Display format  $CT_DISPLAY_FORMAT"
   echo "  Context format  $CT_CONTEXT_FORMAT"
-  echo "  Color           $CT_COLOR"
   echo "  Marker          $CT_MARKER_TEMPLATE"
-  echo "  Part colours    time ${CT_TIME_COLOR:-<inherit>}, elapsed ${CT_ELAPSED_COLOR:-<inherit>}, tool ${CT_TOOL_COLOR:-<inherit>}"
   echo "  Elapsed         $CT_ELAPSED"
-  echo "  Slow after      $CT_SLOW_AFTER s in $CT_SLOW_COLOR"
+  echo "  Slow after      $CT_SLOW_AFTER s"
   echo "  Idle marker     $CT_IDLE_AFTER s"
   echo "  Date rollover   $CT_DATE_ROLLOVER"
   echo "  Summary         $CT_SUMMARY"
@@ -1798,7 +1743,7 @@ detect_tz() {
 # escape hatch was therefore dead code, and the wizard spun forever whenever
 # the default it kept offering was itself invalid.
 #
-# The same assign-don't-print shape ct_paint_part uses, for the same reason:
+# Assigns rather than prints, the shape ct_render_marker uses too:
 # a subshell loses what the caller needs.
 ask() {
   local prompt="$1" default="$2" answer
@@ -1826,10 +1771,10 @@ ask() {
 
 # A curated walkthrough, not a complete one. It asks about the settings that
 # change what a session actually shows -- ENABLED, TZ, the clock format,
-# ELAPSED and its threshold, IDLE_AFTER, SUMMARY, TOOL_TIMING, COLOR, the
+# ELAPSED and its threshold, IDLE_AFTER, SUMMARY, TOOL_TIMING, the
 # marker template, HISTORY and PROJECTS -- plus the one model-facing setting,
-# INJECT_CONTEXT and its format. Finer controls such as the per-part colours,
-# SLOW_COLOR, DATE_ROLLOVER, SUBAGENTS, HISTORY_LIMIT, HEARTBEAT_AFTER,
+# INJECT_CONTEXT and its format. Finer controls such as
+# DATE_ROLLOVER, SUBAGENTS, HISTORY_LIMIT, HEARTBEAT_AFTER,
 # SLOW_TOOL_AFTER and RESUME_NOTE are reachable only through their own flags;
 # a curated set of ready-made marker templates is offered separately, through
 # the /timestamps:configure slash command's looks picker.
@@ -1841,7 +1786,7 @@ wizard() {
   echo
 
   local answer
-  local tpl wp_time wp_el wp_tool
+  local tpl
   local CT_ASK_EOF=""
 
   # Enabled
@@ -1928,7 +1873,7 @@ wizard() {
   # Duration extras, only worth asking about when durations are shown at all.
   if [ "$CT_ELAPSED" = "on" ]; then
     while :; do
-      ask "  Colour the duration after how many seconds? (0 = never)" "$CT_SLOW_AFTER"; answer="$_CT_ANSWER"
+      ask "  Name the slowest tool after how many seconds? (0 = never)" "$CT_SLOW_AFTER"; answer="$_CT_ANSWER"
       if valid_seconds SLOW_AFTER "$answer"; then CT_SLOW_AFTER="$answer"; break; fi
       [ -n "${CT_ASK_EOF:-}" ] && break
     done
@@ -1975,20 +1920,6 @@ wizard() {
   fi
   echo
 
-  # Color
-  echo "Color for the marker."
-  local c
-  for c in dim gray cyan blue green yellow magenta red; do
-    printf '  %-8s %s%s%s\n' "$c" "$(ct_color_start "$c")" "[$(ct_now "$CT_DISPLAY_FORMAT")]" "$(ct_color_end "$c")"
-  done
-  echo "  none     [$(ct_now "$CT_DISPLAY_FORMAT")]"
-  while :; do
-    ask "  Color" "$CT_COLOR"; answer="$_CT_ANSWER"
-    if valid_color "$answer"; then CT_COLOR="$answer"; break; fi
-    [ -n "${CT_ASK_EOF:-}" ] && break
-  done
-  echo
-
   # The marker's layout. Shown as three real renderings rather than described,
   # because a template is much easier to recognise than to read.
   echo "The marker's layout is a template. %time %elapsed %tool %date are the"
@@ -1997,18 +1928,14 @@ wizard() {
   echo
   local tpl_width tpl_pad
   for tpl in '[{%date }%time{ %elapsed}{ · %tool}]' '%time' '%time{ → %elapsed}'; do
-    ct_paint_part "$CT_TIME_COLOR"    "$(ct_now "$CT_DISPLAY_FORMAT")" "$CT_COLOR"; wp_time="$_CT_PART"
-    ct_paint_part "$CT_ELAPSED_COLOR" "+2m14s"                          "$CT_COLOR"; wp_el="$_CT_PART"
-    ct_paint_part "$CT_TOOL_COLOR"    "Bash 1m58s"                      "$CT_COLOR"; wp_tool="$_CT_PART"
-    ct_render_marker "$tpl" "$wp_time" "$wp_el" "$wp_tool" ""
+    ct_render_marker "$tpl" "$(ct_now "$CT_DISPLAY_FORMAT")" "+2m14s" "Bash 1m58s" ""
     # %-38s pads by bytes, not by the columns a multi-byte character such as
     # `·` or `→` actually draws, so two of these three templates would land
     # their preview one or two columns early. Padded by hand instead.
     tpl_width="$(_ct_display_width "$tpl")"
     tpl_pad=$(( 38 - tpl_width ))
     [ "$tpl_pad" -lt 0 ] && tpl_pad=0
-    printf '  %s%*s %s%s%s\n' "$tpl" "$tpl_pad" "" \
-      "$(ct_color_start "$CT_COLOR")" "$CT_MARKER" "$(ct_color_end "$CT_COLOR")"
+    printf '  %s%*s %s\n' "$tpl" "$tpl_pad" "" "$CT_MARKER"
   done
   while :; do
     ask "  Marker" "$CT_MARKER_TEMPLATE"; answer="$_CT_ANSWER"
@@ -2090,7 +2017,7 @@ TABLE
 # names; it now stores the raw day count and defers resolution to stats(),
 # which runs after configuration has loaded.
 main() {
-  local interactive=1 action="write" project_scope=0
+  local interactive=1 action="write" project_scope=0 retired=0
   local arg flag value i days
   # Parallel arrays with a counter of their own. bash 3.2 is what macOS ships:
   # it has no associative arrays, and under `set -u` it treats an empty array
@@ -2173,24 +2100,23 @@ main() {
       --*=*)
         flag="${arg#--}"; flag="${flag%%=*}"
         value="${arg#*=}"
+        # Settings 1.0.0 had and this version does not. Said rather than
+        # refused, so a script that still names one keeps working.
+        case "$flag" in
+          color|time-color|elapsed-color|tool-color|slow-color)
+            echo "--$flag no longer exists and was ignored: Claude Code shows colour codes as text, so the marker is plain." >&2
+            interactive=0; retired=1; shift; continue ;;
+        esac
         if ! _ct_flag_row "$flag"; then
           echo "Unknown argument: $arg" >&2; echo >&2; usage >&2; exit 2
         fi
         interactive=0
-        # An empty value means three different things depending on the flag,
+        # An empty value means two different things depending on the flag,
         # and the table says which. Resolved here so everything downstream --
         # the validator, the writers, "was it named at all" -- sees one shape.
-        if [ -z "$value" ]; then
-          case "$_CT_F_EMPTY" in
-            ignore) shift; continue ;;
-            error)
-              echo "--$flag needs a value: a colour name, or 'inherit' to follow --color." >&2
-              exit 2
-              ;;
-          esac
-        fi
+        [ -z "$value" ] && [ "$_CT_F_EMPTY" = "ignore" ] && { shift; continue; }
         # The sentinel word is how a flag spells its empty value out loud:
-        # --tz=local, --time-color=inherit. Both mean "write nothing here".
+        # --tz=local means "write nothing here".
         [ "$_CT_F_SENTINEL" != "-" ] && [ "$value" = "$_CT_F_SENTINEL" ] && value=""
 
         # Validated as it is parsed, before anything is written, so a run that
@@ -2325,6 +2251,8 @@ main() {
   if [ "$action" = "turns" ]; then turns_report; exit $?; fi
   if [ "$action" = "commands" ]; then commands_report; exit $?; fi
   if [ "$interactive" = "1" ]; then wizard; exit 0; fi
+  # Only settings that no longer exist were named, and each has been answered.
+  if [ "$retired" = "1" ] && [ "$named_count" -eq 0 ]; then exit 0; fi
 
   if [ "$only" = "1" ]; then
     if [ "$named_count" -eq 0 ]; then

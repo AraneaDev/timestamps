@@ -3,9 +3,7 @@
 In Claude Code, the clock on a reply tells you when it appeared. The duration
 next to it measures the turn from the moment you sent the prompt.
 
-![Three turns with the slowest highlighted](../assets/timestamps.webp)
-
-The clock is cyan by default. For a quieter one, set `COLOR=dim`.
+![Three turns, each with its clock and duration](../assets/timestamps.webp)
 
 ## Read a marker
 
@@ -15,9 +13,9 @@ The clock is cyan by default. For a quieter one, set `COLOR=dim`.
 | `[13:22:13 +2m14s]` | You waited 134 seconds for this reply. |
 | `[13:22:13 +2m14s · Bash 1m58s]` | With `TOOL_TIMING=on`, the marker also names the slowest tool. |
 
-By default, the duration turns yellow at 60 seconds. To highlight turns
-after two minutes, open `/timestamps settings`, select `SLOW_AFTER`, press
-`t` and enter `120`. This changes the colour threshold. The agent's
+The tool is named once a turn takes 60 seconds. To name it only after two
+minutes, open `/timestamps settings`, select `SLOW_AFTER`, press `t` and enter
+`120`. The agent's
 [slow-tool note](agent-notes.md) has its own threshold, `SLOW_TOOL_AFTER`.
 
 ## Follow a turn while it runs

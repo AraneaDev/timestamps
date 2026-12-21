@@ -23,7 +23,7 @@ offers a handful of presets, each previewed as the marker it actually produces:
 </p>
 
 It also takes the request directly, so `/timestamps:configure tokyo`, `/timestamps:configure no
-colour` and `/timestamps:configure 12 hour clock` each land in one step.
+seconds` and `/timestamps:configure 12 hour clock` each land in one step.
 
 ## Common changes
 
@@ -107,39 +107,21 @@ templates express nearly everything nesting would.
 rejected as a typo rather than printed back at you, and `%timex` is rejected too
 rather than quietly meaning `%time` followed by an `x`.
 
-Same gallery, as a screenshot rather than a code block, with the per-part
-colours from the next section shown on the last row:
+Same gallery, as a screenshot rather than a code block:
 
 <p align="center">
   <img src="../assets/markers.webp" alt="A gallery of MARKER templates beside what each actually renders" width="700">
 </p>
 
-## Colour, and where it applies
+## Plain text, and why
 
-Each part takes its own colour through `TIME_COLOR`, `ELAPSED_COLOR` and
-`TOOL_COLOR`. An empty one follows `COLOR`, which is what "inherit" means in the
-settings table. `SLOW_COLOR` still wins over `ELAPSED_COLOR` once a turn crosses
-`SLOW_AFTER`, because a slow turn being obvious is the point of that setting.
-`TIME_COLOR` colours both `%time` and `%date`, since the date is part of the
-clock.
+The marker is plain text. Earlier versions coloured it with ANSI escape
+sequences, but Claude Code now shows those in a message as visible characters
+(`␛[36m`), so the colour settings are gone.
 
-Colour is written as ANSI escape sequences, which only help where something
-interprets them. A terminal does. Claude Code in VS Code, and other clients that
-render the text as-is, do not, and an escape sequence sent there arrives as
-visible `[2m` characters wrapped around the marker.
-
-So the plugin sends colour only when it is running in a terminal session, and
-sends plain text everywhere else. Nothing needs configuring: the marker simply
-arrives clean in VS Code and coloured in a terminal.
-
-Two environment variables override that, and both are read before anything else:
-
-- **`NO_COLOR`**: never send colour, whatever `COLOR` says. Any non-empty value.
-- **`FORCE_COLOR`**: send colour even outside a terminal, for a client you know renders it.
-
-`NO_COLOR` wins when both are set. `setup.sh --doctor` reports which client it
-detected and whether colour is being suppressed, which is the quickest way to
-find out why a marker looks plainer than expected.
+A config file that still has `COLOR`, `TIME_COLOR`, `ELAPSED_COLOR`,
+`TOOL_COLOR` or `SLOW_COLOR` keeps working: those lines are ignored. The
+matching `setup.sh` flags are ignored too, with a note saying so.
 
 `ELAPSED` and `TOOL_TIMING` decide whether those parts have anything to say;
 `MARKER` decides where they go. A part with nothing to say leaves no trace,
@@ -164,18 +146,18 @@ bash "$CLAUDE_PLUGIN_ROOT/hooks/scripts/setup.sh"
 ```
 
 <p align="center">
-  <img src="../assets/wizard.webp" alt="The setup wizard, showing the colour choices and a live preview" width="760">
+  <img src="../assets/wizard.webp" alt="The setup wizard, showing its questions and a live preview" width="760">
 </p>
 
 Every question shows its current value in brackets, and pressing enter keeps
-it. The colour list and the result line are rendered by the same code that
+it. The result line is rendered by the same code that
 draws the real marker, so a preview cannot drift from what you will actually
 see.
 
 It also takes flags, so several settings can be set from a terminal in one call:
 
 ```bash
-setup.sh --tz=Asia/Tokyo --display=short --color=dim --slow-after=30
+setup.sh --tz=Asia/Tokyo --display=short --slow-after=30
 ```
 
 Every flag is optional and anything you leave out keeps its current value.
@@ -216,11 +198,7 @@ cannot run anything.
 | `TZ` | machine local | IANA name such as `Europe/Amsterdam`, or empty for local time |
 | `DISPLAY_FORMAT` | `24h` | `24h`, `short`, `12h`, `iso`, or any strftime string |
 | `CONTEXT_FORMAT` | `24h` | Same values, for the time Claude is told |
-| `COLOR` | `cyan` | `none`, `dim`, `gray`, `red`, `green`, `yellow`, `blue`, `magenta`, `cyan` |
 | `MARKER` | `[{%date }%time{ %elapsed}{ · %tool}]` | The marker's layout. `%time`, `%elapsed`, `%tool` and `%date` are the parts, a `{...}` group holds at least one part and disappears when every part inside it is empty, and groups do not nest |
-| `TIME_COLOR` | inherit | Colour of `%time` and `%date`; empty follows `COLOR` |
-| `ELAPSED_COLOR` | inherit | Colour of `%elapsed`; `SLOW_COLOR` still wins on a slow turn |
-| `TOOL_COLOR` | inherit | Colour of `%tool`; empty follows `COLOR` |
 | `ELAPSED` | `on` | Show how long the turn took |
 | `INJECT_CONTEXT` | `true` | Tell Claude the local time each prompt was sent. `false` also silences the heartbeat, slow tool, slow commands, resumption and time-awareness pointer notes |
 | `HEARTBEAT_AFTER` | `900` | Tell Claude how long the open turn has run, once per this many seconds, at the first tool result after each interval; a single long tool call produces one note when it finishes. `0` disables, and `INJECT_CONTEXT=false` silences it too |
@@ -230,8 +208,7 @@ cannot run anything.
 | `RAISE_LIMIT` | `on` | Before a Bash call runs, raise its time limit when the command memory says it would be stopped: to one and a half times the longest run seen in this project, or twice the limit it was last stopped at, up to Claude Code's own maximum. Claude is told each time. It never lowers a limit and never approves a call. Needs `COMMAND_MEMORY=on`; `INJECT_CONTEXT=false` switches it off too, since the plugin does not change a call it may not mention |
 | `COMMAND_MEMORY` | `on` | Remember how long each Bash command takes in each project, by a short key such as `npm test`, and tell Claude at session start which are usually slow or keep being stopped at their time limit. Only a call that one command accounts for is remembered. `INJECT_CONTEXT=false` silences the note, not the recording |
 | `LIVE` | `on` | Claude Code only: the `/timestamps` pane, a ticking turn clock among the footer's labels, and, when a running tool passes its usual time or `SLOW_TOOL_AFTER`, its time under the tool call (Bash, in the terminal) or in a line above the prompt. Display only; nothing is sent to Claude |
-| `SLOW_AFTER` | `60` | Colour the duration past this many seconds, `0` disables |
-| `SLOW_COLOR` | `yellow` | Colour used for a slow turn |
+| `SLOW_AFTER` | `60` | With `TOOL_TIMING=on` and `%tool` in `MARKER`, name the slowest tool past this many seconds, `0` disables |
 | `IDLE_AFTER` | `3600` | Mark a gap this long between messages, `0` disables |
 | `DATE_ROLLOVER` | `on` | Show the date on the first message after midnight |
 | `SUMMARY` | `on` | Report session totals on exit. Independent of `HISTORY`: both read the same counters, which are kept either way |
@@ -241,17 +218,13 @@ cannot run anything.
 | `HISTORY_LIMIT` | `200` | How many recorded sessions to keep, 1 or more; `HISTORY=off` keeps none |
 | `PROJECTS` | `off` | Record the project's directory name in each history row. Never a path, and off unless you turn it on |
 
-Colour behaviour, including when it is suppressed and how `NO_COLOR` and
-`FORCE_COLOR` override that, is covered above under **Colour, and where it
-applies**.
-
 A value the plugin cannot use is replaced by its default rather than silently
 doing nothing, and it is named at the start of the next session and by
 `--doctor`:
 
 ```text
 Some timestamps settings could not be used.
-  COLOR=banana is not valid, using cyan
+  DISPLAY_FORMAT=banana is not valid, using 24h
   SLOW_AFTER=soon is not valid, using 60
 Run /timestamps:configure to fix them.
 ```

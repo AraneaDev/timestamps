@@ -149,7 +149,7 @@ Checked against Claude Code and Codex CLI 0.154.0.
 | Feature | Claude Code | Codex | Note |
 | --- | :---: | :---: | --- |
 | Timestamp marker on each message | ✓ | ✗ | Codex has no event for drawing on a message |
-| Idle divider and slow-turn colour | ✓ | ✗ | Drawn by the same marker |
+| Idle divider | ✓ | ✗ | Drawn by the same marker |
 | Live turn clock in the footer | ✓ | ✗ | Needs a Claude Code build with hooks modules; `LIVE=off` hides it |
 | `/timestamps` pane: a dashboard of where the session's time went | ✓ | ✗ | Needs a Claude Code build with hooks modules; `LIVE=off` removes its call detail |
 | A slow tool's time, live, beside its usual time | ✓ | ✗ | Same; Codex has no module support |

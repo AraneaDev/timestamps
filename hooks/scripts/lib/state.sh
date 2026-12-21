@@ -217,7 +217,7 @@ def ct_bash_limit:
 # ct_state_dir prints, which means a command substitution, which means a
 # subshell. That is fine on a path that runs once per message and wrong on one
 # that runs once per tool call. Same assign-don't-print reasoning as
-# ct_color_seq and ct_paint_part, for the same reason: a fork on a hot path.
+# ct_render_marker: a fork on a hot path.
 #
 # $UID is a bash builtin and matches `id -u`, so the uid costs nothing either.
 ct_state_dir_var() {
@@ -236,8 +236,8 @@ ct_state_ready() {
   local dir line perms
 
   # Resolve without a subshell: ct_state_dir() prints, and a print costs a fork
-  # at every call site. The _var form assigns, which is the pattern
-  # ct_paint_part and ct_color_seq already established for the hot paths.
+  # at every call site. The _var form assigns, which keeps the
+  # hot paths free of forks.
   ct_state_dir_var
   dir="$_CT_STATE_DIR"
 
@@ -331,8 +331,8 @@ ct_state_ready() {
 # file resolve a path this way, and post-tool-use.sh reaches it several times
 # per tool call -- once per staged flag it reads, and again for the logs -- on
 # the hook that runs at tool-call rate whenever TOOL_TIMING, HEARTBEAT_AFTER or
-# SLOW_TOOL_AFTER is on. Same assign-don't-print shape as ct_state_dir_var and
-# ct_color_seq, for the same reason.
+# SLOW_TOOL_AFTER is on. Same assign-don't-print shape as ct_state_dir_var,
+# for the same reason.
 ct_state_file_var() {
   local sid="${1:-}"
   sid="${sid//[!A-Za-z0-9_-]/}"
@@ -1281,7 +1281,8 @@ ct_check_note_var() {
   ct_state_file_var "$sid" || return 0
   while IFS=$'\t' read -r at outcome n key; do
     ct_check_clause_var "$at" "$outcome" "$n" "$key" "$now"
-    [ "$_CT_CHECK_STALE" = "1" ] && [ -n "$_CT_CHECK" ] || continue
+    [ "$_CT_CHECK_STALE" = "1" ] || continue
+    [ -n "$_CT_CHECK" ] || continue
     list="${list:+$list; }$_CT_CHECK"
     count=$(( count + 1 ))
     [ "$count" -lt 3 ] || break

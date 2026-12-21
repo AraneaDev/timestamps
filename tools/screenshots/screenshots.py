@@ -18,7 +18,7 @@ session would have left it, the same approach the test suite uses.
 
 pyte is a terminal emulator, so what gets rendered is whatever was actually
 painted, escape codes and all. It models bold and italics but has no notion of
-SGR 2 (dim), which the wizard shows as one of the colours, so Screen is
+SGR 2 (dim), which Claude Code draws much of its interface in, so Screen is
 subclassed below to track it.
 
 Usage:  python screenshots.py [hero|picker|wizard|doctor|stats|markers|session|session-report|skill|pane|all]
@@ -112,10 +112,7 @@ def find_font(name):
 
 
 # Dim text is drawn at full strength: a picture scaled down in a README is hard
-# enough to read without it. The wizard alone passes DIM_SAMPLE, because it lists
-# "dim" as a colour to choose and that row has to look different from "none".
-# Two thirds is what VTE and xterm use.
-DIM_SAMPLE = 2 / 3
+# enough to read without it.
 
 
 def dim_after(attrs, dim):
@@ -593,8 +590,7 @@ def save_timed_animation(frames, out, elapsed):
 
 
 # SLOW_AFTER sits well clear of a quick answer's few seconds: at 5, a model
-# that took exactly 5s coloured the "fast" turns as slow, and the hero's
-# point, two cyan turns and one with a yellow duration, was lost.
+# that took exactly 5s had its "fast" turns treated as slow.
 # The person's own settings stay out of every shot: their hooks once printed an
 # error with home-directory paths into the hero, and their status line and other
 # plugins are theirs, not the plugin's. Project and local settings of the empty
@@ -604,10 +600,8 @@ ISOLATED = ["--setting-sources", "project,local"]
 DEMO_CONFIG = """\
 TZ=Europe/Amsterdam
 DISPLAY_FORMAT=24h
-COLOR=cyan
 ELAPSED=on
 SLOW_AFTER=15
-SLOW_COLOR=yellow
 IDLE_AFTER=0
 SUMMARY=on
 TOOL_TIMING=on
@@ -617,10 +611,8 @@ DOCTOR_CONFIG = """\
 TZ=Europe/Amsterdam
 DISPLAY_FORMAT=24h
 CONTEXT_FORMAT=24h
-COLOR=cyan
 ELAPSED=on
 SLOW_AFTER=60
-SLOW_COLOR=yellow
 IDLE_AFTER=3600
 DATE_ROLLOVER=on
 SUMMARY=on
@@ -830,7 +822,7 @@ def shot_wizard():
         cwd=str(work / "home"),
     )
     (work / "wizard.raw").write_bytes(raw)
-    render(raw, ASSETS / "wizard.webp", cols, rows, dim=DIM_SAMPLE)
+    render(raw, ASSETS / "wizard.webp", cols, rows)
 
 
 def shot_doctor():
@@ -843,7 +835,7 @@ def shot_doctor():
     # path: the doctor prints it in full, and a long temp path wraps the line.
     project = Path("/tmp/ct-demo-project")
     (project / ".claude").mkdir(parents=True, exist_ok=True)
-    (project / ".claude" / "claude-timestamp.conf").write_text("COLOR=cyan\n")
+    (project / ".claude" / "claude-timestamp.conf").write_text("DISPLAY_FORMAT=24h\n")
 
     env = dict(os.environ)
     env.pop("CLAUDE_TIMESTAMP_CONFIG", None)
@@ -961,42 +953,30 @@ for tpl in "${templates[@]}"; do
 done
 
 render_row() {
-  local tpl="$1" base="$2" time_color="$3" elapsed_color="$4" tool_color="$5" w pad
-  ct_paint_part "$time_color"    "13:22:13"   "$base"; wp_time="$_CT_PART"
-  ct_paint_part "$elapsed_color" "+2m14s"     "$base"; wp_elapsed="$_CT_PART"
-  ct_paint_part "$tool_color"    "Bash 1m58s" "$base"; wp_tool="$_CT_PART"
-  ct_render_marker "$tpl" "$wp_time" "$wp_elapsed" "$wp_tool" ""
+  local tpl="$1" w pad
+  ct_render_marker "$tpl" "13:22:13" "+2m14s" "Bash 1m58s" ""
   w="$(_display_width "$tpl")"
   pad=$(( width - w ))
-  printf '  %s%*s  %s%s%s\n' "$tpl" "$pad" "" "$(ct_color_start "$base")" "$CT_MARKER" "$(ct_color_end "$base")"
+  printf '  %s%*s  %s\n' "$tpl" "$pad" "" "$CT_MARKER"
 }
 
 echo "MARKER templates, rendered by the real code"
 echo
 for tpl in "${templates[@]}"; do
-  render_row "$tpl" cyan "" "" ""
+  render_row "$tpl"
 done
-echo
-echo "Per-part colour (TIME_COLOR=cyan ELAPSED_COLOR=green):"
-render_row '%time{ %elapsed}' cyan cyan green ""
 """
 
 
 def shot_markers():
     """A gallery of marker templates beside what each actually renders.
 
-    Every row comes from running ct_paint_part and ct_render_marker, the same
-    functions message-display.sh calls on every message, rather than typing
-    out what a template "should" produce. FORCE_COLOR=1 makes this
-    deterministic regardless of what invokes this script: the plugin only
-    emits ANSI when it believes it is in a terminal, and a subprocess under a
-    capture harness may not qualify as one on its own.
+    Every row comes from running ct_render_marker, the same function
+    message-display.sh calls on every message, rather than typing out what a
+    template "should" produce.
     """
     script = MARKERS_SCRIPT.replace("__LIB__", str(SCRIPTS / "lib" / "config.sh"))
-    env = dict(os.environ)
-    env["FORCE_COLOR"] = "1"
-    env.pop("NO_COLOR", None)
-    proc = subprocess.run(["bash", "-c", script], capture_output=True, env=env)
+    proc = subprocess.run(["bash", "-c", script], capture_output=True)
     raw = proc.stdout + proc.stderr
     work = WORK / "markers"
     work.mkdir(parents=True, exist_ok=True)
@@ -1007,7 +987,6 @@ def shot_markers():
 SESSION_CONFIG = """\
 TZ=Europe/Amsterdam
 DISPLAY_FORMAT=24h
-COLOR=cyan
 ELAPSED=on
 SLOW_AFTER=60
 IDLE_AFTER=3600
@@ -1276,6 +1255,10 @@ def shot_pane():
              "--settings", '{"tui": "fullscreen"}', "--allowedTools", "Bash"],
             keys=[
                 (6.0, "What is the capital of Portugal? One word, no punctuation."), (7.5, "\r"),
+                # Claude Code can offer a dialog of its own after the first
+                # reply, and it takes the keys meant for the prompt. Esc closes
+                # one and does nothing without one.
+                (14.0, "\x1b"),
                 (16.0, "Run this exact Bash command in the foreground, once, with no other tool "
                        "calls, then reply only 'done': sleep 7"), (17.5, "\r"),
                 (42.0, "/timestamps"), (44.0, "\r"),
