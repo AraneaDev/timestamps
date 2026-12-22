@@ -7775,6 +7775,24 @@ if command -v jq >/dev/null 2>&1; then
   is "wait interrupted: another reason is unmeasured" "approval|git push origin|unmeasured|0" "$(aw_list)"
   is "wait interrupted: with no end" "-" "$(cut -f2 "$(ct_state_file aw).waits")"
 
+  # A reason that is not a string must not break the read and leave the turn open.
+  aw_start
+  aw_ask Bash "$aw_push"
+  aw_back 60
+  printf '{"session_id":"aw","cwd":"%s","hook_event_name":"Interrupt","reason":{"code":1}}' "$WORK/proj-w" \
+    | bash "$SCRIPTS/stop.sh" 2>/dev/null
+  is "wait interrupted: an odd reason still closes the turn" "interrupted |unmeasured" \
+    "$(aw_turns)|$(cut -f5 "$(ct_state_file aw).waits")"
+
+  aw_start
+  aw_ask Bash "$aw_push"
+  aw_back 60
+  aw_event Interrupt permission_denied
+  aw_closed="$(cat "$(ct_state_file aw).turnlog")"
+  aw_prompt aw
+  is "wait interrupted: the next prompt leaves the closed turn alone" "$aw_closed" \
+    "$(cat "$(ct_state_file aw).turnlog")"
+
   for aw_close in Stop StopFailure; do
     aw_start
     aw_ask Bash "$aw_push"

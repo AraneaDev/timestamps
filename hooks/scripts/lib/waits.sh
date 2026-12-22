@@ -195,9 +195,10 @@ ct_ask_close() {
 # recorded once. With measuring switched off the marker is only removed.
 ct_ask_settle() {
   local sid="${1:-}" scope="${2:-main}" outcome="${3:-unmeasured}" end_ms="${4:-}"
-  local base f opened agent refused="" newest=0
+  local base f opened agent refused="" newest=0 timing
   ct_state_file_var "$sid" || return 0
   base="$_CT_STATE_FILE"
+  ct_read_flag_var "$sid" "waittiming"; timing="$_CT_FLAG"
   if [ "$outcome" = "denied" ]; then
     for f in "$base".ask-*; do
       opened=""; agent=""
@@ -214,8 +215,7 @@ ct_ask_settle() {
       IFS=$'\t' read -r _ _ _ agent 2>/dev/null < "$f" || :
       [ "$agent" = "-" ] || continue
     fi
-    ct_read_flag_var "$sid" "waittiming"
-    if [ "$_CT_FLAG" = "off" ]; then
+    if [ "$timing" = "off" ]; then
       rm -f "$f" 2>/dev/null || :
     else
       if [ "$outcome" = "denied" ] && [ "$f" = "$refused" ]; then
