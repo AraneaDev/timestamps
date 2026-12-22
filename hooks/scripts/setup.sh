@@ -19,6 +19,7 @@ set -euo pipefail
 CT_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib"
 source "$CT_LIB/config.sh"
 source "$CT_LIB/state.sh"
+source "$CT_LIB/waits.sh"
 
 # CLAUDE_TIMESTAMP_ZONEINFO exists so the test suite can point the wizard's
 # zone search at a synthetic tree large enough to reproduce a SIGPIPE that a
@@ -722,8 +723,8 @@ ROWS
   return 0
 }
 
-# Resolve the session a report is run from, and the format, zone and tool
-# timing it staged. The staged answers win over the config found from the
+# Resolve the session a report is run from, and the format, zone, tool timing
+# and wait timing it staged. The staged answers win over the config found from the
 # current directory, for the reason session_report gives. The caller declares
 # `local CT_TZ="$CT_TZ"` first, so the zone set here does not outlive it.
 # Returns 2 with a message on stderr when there is no session id, and 1 when
@@ -737,6 +738,7 @@ _ct_report_session() {
     return 2
   fi
   _CT_R_TIMING="$CT_TOOL_TIMING"
+  _CT_R_WAITING="$CT_WAIT_TIMING"
   _CT_R_FMT="$CT_CONTEXT_FORMAT"
   if [ ! -r "$_CT_R_BASE" ]; then
     if [ "$CT_JSON" = "1" ]; then
@@ -747,12 +749,141 @@ _ct_report_session() {
     return 1
   fi
   ct_read_flag_var "$_CT_R_SID" tooltiming; _CT_R_TIMING="${_CT_FLAG:-$CT_TOOL_TIMING}"
+  ct_read_flag_var "$_CT_R_SID" waittiming; _CT_R_WAITING="${_CT_FLAG:-$CT_WAIT_TIMING}"
   ct_read_flag_var "$_CT_R_SID" ctxfmt;     _CT_R_FMT="${_CT_FLAG:-$CT_CONTEXT_FORMAT}"
   if [ -e "${_CT_R_BASE}.tz" ]; then
     ct_read_flag_var "$_CT_R_SID" tz
     CT_TZ="$_CT_FLAG"
   fi
   return 0
+}
+
+# ct_turn_split as a report shows it. What the session is not measuring is not
+# shown apart: its time goes back into the rest.
+#   $1 the state file   $2 now   $3 tool timing   $4 wait timing
+_ct_report_split() {
+  ct_turn_split "$1" "$2"
+  if [ "$3" != "on" ] && [ "$_CT_SPLIT_TOOLS" != "-" ]; then
+    _CT_SPLIT_REST=$(( _CT_SPLIT_REST + _CT_SPLIT_TOOLS ))
+    _CT_SPLIT_TOOLS="-"
+  fi
+  if [ "$4" != "on" ]; then
+    _CT_SPLIT_REST=$(( _CT_SPLIT_REST + _CT_SPLIT_WAIT ))
+    _CT_SPLIT_WAIT=0
+  fi
+  return 0
+}
+
+# Where the turn time went, for --session. Nothing at all when no prompt was
+# recorded and tool timing is off: turn time alone says nothing "you waited"
+# does not. A line without data is left out.
+#   $1 the state file   $2 now   $3 tool timing   $4 wait timing
+_ct_print_split() {
+  local base="$1" now="$2" timing="$3" waiting="$4"
+  local summary="" labels="" kind who asked denied unmeasured total median longest
+  local main=0 main_asked=0 sub="" sub_ms=0 sub_unmeasured=0 value note rest
+  local row label ms n width=12 shown=0 more=0
+  [ "$waiting" != "on" ] || summary="$(ct_wait_summary "$base")"
+  [ "$timing" = "on" ] || [ -n "$summary" ] || return 0
+  _ct_report_split "$base" "$now" "$timing" "$waiting"
+
+  while IFS=$'\t' read -r kind who asked denied unmeasured total median longest; do
+    case "$who" in
+      main) main=1; main_asked=$(( main_asked + asked )) ;;
+      sub)
+        sub_ms=$(( sub_ms + total )); sub_unmeasured=$(( sub_unmeasured + unmeasured ))
+        if [ "$asked" -gt 0 ]; then
+          note="$asked $kind"
+          [ "$asked" -eq 1 ] || note="${note}s"
+          sub="${sub:+$sub, }$note"
+        fi
+        ;;
+    esac
+  done <<< "$summary"
+
+  printf '  %-15s %s\n' "turn time" "$(ct_format_duration "$_CT_SPLIT_TURN")"
+  [ "$_CT_SPLIT_TOOLS" = "-" ] \
+    || printf '    %-15s %s\n' "tools running" "$(ct_format_duration "$_CT_SPLIT_TOOLS")"
+
+  if [ "$main" = "1" ]; then
+    value="-"
+    [ "$main_asked" -eq 0 ] || value="$(ct_format_duration "$_CT_SPLIT_WAIT")"
+    printf '    %-15s %s\n' "waited on you" "$value"
+    labels="$(ct_wait_labels "$base")"
+    while IFS=$'\t' read -r label ms n; do
+      [ -n "$label" ] || continue
+      shown=$(( shown + 1 ))
+      if [ "$shown" -le 5 ] && [ "${#label}" -gt "$width" ]; then width=${#label}; fi
+    done <<< "$labels"
+    for kind in question plan approval; do
+      while IFS=$'\t' read -r row who asked denied unmeasured total median longest; do
+        if [ "$row" != "$kind" ] || [ "$who" != "main" ]; then continue; fi
+        value="-"; note=""
+        if [ "$asked" -gt 0 ]; then
+          value="$(ct_format_duration $(( total / 1000 )))"
+          note="$asked asked"
+        fi
+        [ "$denied" -eq 0 ] || note="$note, $denied denied"
+        [ "$unmeasured" -eq 0 ] || note="${note:+$note, }$unmeasured not measured"
+        if [ "$asked" -gt 0 ]; then
+          [ "$kind" != "approval" ] || note="$note, typical $(ct_format_duration $(( median / 1000 )))"
+          note="$note, longest $(ct_format_duration $(( longest / 1000 )))"
+        fi
+        printf '      %-*s %-6s %s\n' "$(( width + 2 ))" "${kind}s" "$value" "$note"
+        [ "$kind" = "approval" ] || continue
+        shown=0
+        while IFS=$'\t' read -r label ms n; do
+          [ -n "$label" ] || continue
+          shown=$(( shown + 1 ))
+          if [ "$shown" -gt 5 ]; then more=$(( more + 1 )); continue; fi
+          note="$n times"
+          [ "$n" -ne 1 ] || note="1 time"
+          printf '        %-*s %-6s %s\n' "$width" "$label" "$(ct_format_duration $(( ms / 1000 )))" "$note"
+        done <<< "$labels"
+        [ "$more" -eq 0 ] || printf '        +%s more\n' "$more"
+      done <<< "$summary"
+    done
+  fi
+
+  rest="model, hooks, auto-mode checks"
+  [ "$waiting" = "on" ] || rest="waiting on you, $rest"
+  [ "$_CT_SPLIT_TOOLS" != "-" ] || rest="tools, $rest"
+  printf '    %-15s %-7s %s\n' "everything else" "$(ct_format_duration "$_CT_SPLIT_REST")" "$rest"
+
+  # Outside the split: a subagent's prompt can overlap a running call, or fall
+  # after the turn that started it.
+  note="$sub"
+  [ -z "$note" ] || note="$note, $(ct_format_duration $(( sub_ms / 1000 )))"
+  [ "$sub_unmeasured" -eq 0 ] || note="${note:+$note, }$sub_unmeasured not measured"
+  [ -z "$note" ] || printf '  %-17s %s\n' "subagent prompts" "$note"
+  return 0
+}
+
+# The same figures as one JSON object, null when waits are not being measured.
+#   $1 the state file   $2 now   $3 tool timing   $4 wait timing
+_ct_waited_json() {
+  [ "$4" = "on" ] || { echo null; return 0; }
+  _ct_report_split "$1" "$2" "$3" "$4"
+  jq -n -c --argjson turn "$_CT_SPLIT_TURN" --arg tools "$_CT_SPLIT_TOOLS" \
+     --argjson waited "$_CT_SPLIT_WAIT" --argjson rest "$_CT_SPLIT_REST" \
+     --arg summary "$(ct_wait_summary "$1")" --arg labels "$(ct_wait_labels "$1")" '
+    def rows: split("\n") | map(select(length > 0) | split("\t"));
+    def secs: tonumber / 1000 | floor;
+    ($summary | rows) as $rows
+    | def kind($k):
+        ([$rows[] | select(.[0] == $k and .[1] == "main")][0] // [$k, "main", "0", "0", "0", "0", "0", "0"]) as $r
+        | ($r[2] | tonumber) as $asked
+        | {asked: $asked, denied: ($r[3] | tonumber), unmeasured: ($r[4] | tonumber), secs: ($r[5] | secs),
+           typical_secs: (if $asked > 0 then $r[6] | secs else null end),
+           longest_secs: (if $asked > 0 then $r[7] | secs else null end)};
+    [$rows[] | select(.[1] == "sub")] as $sub
+    | {turn_secs: $turn, tools_secs: (if $tools == "-" then null else ($tools | tonumber) end),
+       waited_secs: $waited, rest_secs: $rest,
+       kinds: {question: kind("question"), plan: kind("plan"), approval: kind("approval")},
+       labels: [$labels | rows[] | {label: .[0], secs: (.[1] | secs), asked: (.[2] | tonumber)}],
+       subagents: {asked: ([$sub[] | .[2] | tonumber] | add // 0),
+                   unmeasured: ([$sub[] | .[4] | tonumber] | add // 0),
+                   secs: (([$sub[] | .[5] | tonumber] | add // 0) / 1000 | floor)}}'
 }
 
 # The live figures for the session this is run from. Claude Code puts the
@@ -785,8 +916,9 @@ session_report() {
     echo "  elapsed         $(ct_format_duration $(( now - _CT_START )))"
   fi
   echo "  turns           $_CT_TURNS"
-  echo "  waiting         $(ct_format_duration "$_CT_WAIT")"
+  echo "  you waited      $(ct_format_duration "$_CT_WAIT")"
   echo "  away            $(ct_format_duration "$_CT_IDLE")"
+  _ct_print_split "$base" "$now" "$tooltiming" "$_CT_R_WAITING"
   if [ -e "${base}.closed" ]; then
     echo "  current turn    none open"
   else
@@ -873,7 +1005,7 @@ _ct_turns_json() {
 }
 
 _ct_session_json() {
-  local base="$1" now="$2" timing="$3" turns current="null" start secs slowest checks
+  local base="$1" now="$2" timing="$3" turns current="null" start secs slowest checks waited
   command -v jq >/dev/null 2>&1 || { echo "--json needs jq." >&2; return 2; }
   turns="$(_ct_turns_json "$base" "$now")" || turns='[]'
   if [ ! -e "${base}.closed" ]; then
@@ -895,7 +1027,8 @@ _ct_session_json() {
   checks="$(ct_checks_rows "$base" "$PWD" | sort -t "$(printf '\t')" -k1,1nr | jq -R -s -c '
     [split("\n")[] | select(length > 0) | split("\t")
      | {key: .[3], outcome: .[1], at: (.[0] | tonumber), changed: (if .[2] == "-" then null else (.[2] | tonumber) end)}]')" || checks="[]"
-  jq -n --argjson checks "${checks:-[]}" --argjson start "$_CT_START" --arg start_local "$(ct_format_epoch "$_CT_START" '%Y-%m-%dT%H:%M:%S%z' 2>/dev/null)" \
+  waited="$(_ct_waited_json "$base" "$now" "$timing" "$_CT_R_WAITING")" || waited=null
+  jq -n --argjson claude_waited "${waited:-null}" --argjson checks "${checks:-[]}" --argjson start "$_CT_START" --arg start_local "$(ct_format_epoch "$_CT_START" '%Y-%m-%dT%H:%M:%S%z' 2>/dev/null)" \
      --argjson now "$now" --argjson turn_count "$_CT_TURNS" --argjson waiting "$_CT_WAIT" \
      --argjson away "$_CT_IDLE" --argjson current "$current" --arg timing "$timing" \
      --argjson slowest "$slowest" --argjson turns "$turns" '
@@ -906,6 +1039,7 @@ _ct_session_json() {
      current_turn: $current, tool_timing: ($timing == "on"),
      slowest_tools: $slowest,
      checks: $checks,
+     claude_waited: $claude_waited,
      turns: $turns}'
 }
 

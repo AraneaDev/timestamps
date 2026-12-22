@@ -6690,7 +6690,7 @@ if command -v jq >/dev/null 2>&1; then
   is "session json: turn count" "2" "$(printf '%s' "$sj" | jq '.turn_count')"
   is "session json: carries the turns" "2" "$(printf '%s' "$sj" | jq '.turns | length')"
   contains "session json: waiting agrees with the plain report" \
-    "waiting         $(ct_format_duration "$(printf '%s' "$sj" | jq '.waiting')")" "$(tr_run --session)"
+    "you waited      $(ct_format_duration "$(printf '%s' "$sj" | jq '.waiting')")" "$(tr_run --session)"
 
   # A half-written last line is an append cut short; it is skipped, not parsed.
   printf '3\t17\n4\t1\t2\t1\t-\t-\t-\t0\tsto\n' >> "$(ct_state_file tr).turnlog"
@@ -7908,6 +7908,215 @@ asserts "wait prune: a missing file is fine" ct_prune_waits "$WORK/absent.tsv" "
 
 is "wait hook: without jq it does nothing" "|0" \
   "$(printf '{"session_id":"x"}' | PATH=/nonexistent "$BASH" "$SCRIPTS/permission-request.sh" 2>/dev/null; printf '|%s' "$?")"
+fresh
+
+echo
+echo "waits: the session breakdown"
+
+if command -v jq >/dev/null 2>&1; then
+  sb_t=1700000000
+  # A session with one closed turn of $1 seconds that began at sb_t, and hand-
+  # written lists. The rest of the arguments are settings.
+  sb_new() {
+    local len="$1"; shift
+    fresh "$@"
+    aw_prompt sb
+    sb_base="$(ct_state_file sb)"
+    printf '1\t%s\t%s\t%s\t-\t-\t-\t0\tstop\n' "$sb_t" "$(( sb_t + len ))" "$len" > "$sb_base.turnlog"
+    : > "$sb_base.closed"
+    printf '%s' "$(( $(date +%s) - 90000 ))" > "$sb_base.start"
+    printf '%s' "$len" > "$sb_base.wait"
+  }
+  # Seconds after sb_t. $1 from, $2 to, $3 kind, $4 label, $5 outcome, $6 subagent
+  sb_wait() {
+    local end="$(( sb_t + $2 ))000"
+    [ "${5:-answered}" != "unmeasured" ] || end="-"
+    printf '%s000\t%s\t%s\t%s\t%s\t%s\n' "$(( sb_t + $1 ))" "$end" "${3:-approval}" "${4:-make}" \
+      "${5:-answered}" "${6:-0}" >> "$sb_base.waits"
+  }
+  sb_span() { printf '%s000\t%s000\n' "$(( sb_t + $1 ))" "$(( sb_t + $2 ))" >> "$sb_base.spans"; }
+  sb_split() {
+    ct_turn_split "$sb_base" "${1:-$(( sb_t + 1000 ))}"
+    printf '%s %s %s %s' "$_CT_SPLIT_TURN" "$_CT_SPLIT_TOOLS" "$_CT_SPLIT_WAIT" "$_CT_SPLIT_REST"
+  }
+  sb_run() { env CLAUDE_CODE_SESSION_ID=sb bash "$SCRIPTS/setup.sh" --session "$@" 2>&1; }
+  # The breakdown alone: from its first line to the line before the next field.
+  sb_block() { sb_run | awk '/^  turn time/ { on = 1 } /^  (current turn)/ { on = 0 } on'; }
+
+  sb_new 100
+  sb_span 10 40; sb_span 20 50; sb_wait 60 75
+  is "split: turn, tools, waited, the rest" "100 40 15 45" "$(sb_split)"
+
+  sb_new 100
+  sb_span 10 40; sb_wait 35 50
+  is "split: a wait over a running call counts as waiting" "100 25 15 60" "$(sb_split)"
+
+  sb_new 100
+  sb_span 10 40; sb_wait 200 260; sb_span 300 400; sb_wait -50 -10
+  is "split: what falls outside every turn adds nothing" "100 30 0 70" "$(sb_split)"
+  sb_wait 90 130
+  is "split: a wait running past its turn is clipped" "100 30 10 60" "$(sb_split)"
+
+  sb_new 100
+  sb_span 60 50; sb_wait 90 80
+  printf '%s000\t%s\n' "$sb_t" "17" >> "$sb_base.spans"
+  is "split: a backwards or torn interval is ignored" "100 0 0 100" "$(sb_split)"
+
+  sb_new 100
+  sb_wait 10 20 approval make unmeasured; sb_wait 30 40 approval make answered 1
+  sb_wait 50 55 approval make denied
+  sb_span 70 80
+  is "split: only answered and denied main waits" "100 10 5 85" "$(sb_split)"
+
+  sb_new 100
+  rm -f "$sb_base.closed"; printf '%s' "$(( sb_t + 200 ))" > "$sb_base"
+  sb_wait 210 220; sb_span 230 240
+  is "split: the open turn is included, up to now" "150 10 10 130" "$(sb_split "$(( sb_t + 250 ))")"
+  is "split: an open turn starting in the future adds nothing" "100 0 0 100" "$(sb_split "$(( sb_t + 150 ))")"
+
+  sb_new 100
+  sb_wait 60 75
+  is "split: without spans the tools are unknown" "100 - 15 85" "$(sb_split)"
+
+  # The spec's sample.
+  sb_new 4320 TOOL_TIMING=on
+  sb_span 0 1860
+  # seconds:kind:label:outcome, one after the other from 2000. Written by awk:
+  # as a shell loop around sb_wait this took shellcheck past the memory a
+  # small machine has.
+  awk -F ':' -v at="$(( sb_t + 2000 ))" '{
+    printf "%d000\t%d000\t%s\t%s\t%s\t0\n", at, at + $1, $2, $3, $4; at += $1 }' >> "$sb_base.waits" <<'ROWS'
+310:question:AskUserQuestion:answered
+100:question:AskUserQuestion:answered
+70:question:AskUserQuestion:answered
+220:approval:git push:answered
+12:approval:git push:answered
+28:approval:git push:answered
+48:approval:npm install:answered
+12:approval:npm install:denied
+12:approval:Edit:answered
+12:approval:Edit:answered
+8:approval:Edit:answered
+8:approval:Edit:answered
+ROWS
+  sb_wait 0 30 approval make answered 1
+  sb_wait 40 60 approval make denied 1
+  is "session split: the sample, in order" \
+"  turn time       1h12m
+    tools running   31m00s
+    waited on you   14m00s
+      questions      8m00s  3 asked, longest 5m10s
+      approvals      6m00s  9 asked, 1 denied, typical 12s, longest 3m40s
+        git push     4m20s  3 times
+        npm install  1m00s  2 times
+        Edit         40s    4 times
+    everything else 27m00s  model, hooks, auto-mode checks
+  subagent prompts  2 approvals, 50s" "$(sb_block)"
+  out="$(sb_run)"
+  contains "session split: you waited, by that name" "
+  you waited      1h12m
+" "$out"
+  refutes "session split: the old label is gone" grep -q '^  waiting ' <<< "$out"
+
+  js="$(sb_run --json)"
+  is "session split json: the split" '{"turn_secs":4320,"tools_secs":1860,"waited_secs":840,"rest_secs":1620}' \
+    "$(printf '%s' "$js" | jq -c '.claude_waited | {turn_secs, tools_secs, waited_secs, rest_secs}')"
+  is "session split json: the kinds" \
+    '{"approval":{"asked":9,"denied":1,"longest_secs":220,"secs":360,"typical_secs":12,"unmeasured":0},"plan":{"asked":0,"denied":0,"longest_secs":null,"secs":0,"typical_secs":null,"unmeasured":0},"question":{"asked":3,"denied":0,"longest_secs":310,"secs":480,"typical_secs":100,"unmeasured":0}}' \
+    "$(printf '%s' "$js" | jq -cS '.claude_waited.kinds')"
+  is "session split json: the labels, most time first" \
+    '[{"label":"git push","secs":260,"asked":3},{"label":"npm install","secs":60,"asked":2},{"label":"Edit","secs":40,"asked":4}]' \
+    "$(printf '%s' "$js" | jq -c '.claude_waited.labels')"
+  is "session split json: the subagents" '{"asked":2,"unmeasured":0,"secs":50}' \
+    "$(printf '%s' "$js" | jq -c '.claude_waited.subagents')"
+  is "session split json: waiting keeps its meaning" "4320" "$(printf '%s' "$js" | jq '.waiting')"
+
+  # An even count: the mean of the middle two, rounded down.
+  sb_new 100
+  sb_wait 0 10; sb_wait 20 35
+  is "session split json: the median of an even count" "12" \
+    "$(sb_run --json | jq '.claude_waited.kinds.approval.typical_secs')"
+
+  sb_new 1000
+  sb_at=0
+  for sb_i in 1 2 3 4 5 6 7; do
+    sb_wait "$sb_at" "$(( sb_at + 20 - sb_i ))" approval "cmd$sb_i"
+    sb_at=$(( sb_at + 30 ))
+  done
+  sb_wait 500 0 approval cmd8 unmeasured
+  sb_wait 600 0 plan ExitPlanMode unmeasured
+  sb_wait 700 0 question AskUserQuestion unmeasured 1
+  out="$(sb_block)"
+  contains "session split: five labels, then how many more" \
+    "        cmd5         15s    1 time
+        +2 more
+" "$out
+"
+  refutes "session split: the sixth is not named" grep -q cmd6 <<< "$out"
+  contains "session split: unmeasured approvals are counted" \
+    "approvals      1m52s  7 asked, 1 not measured, typical 16s, longest 19s" "$out"
+  contains "session split: a kind with nothing measured has no time" "      plans          -      1 not measured
+" "$out"
+  contains "session split: a subagent's unmeasured prompt" "  subagent prompts  1 not measured" "$out"
+  contains "session split: without tool timing the rest says so" \
+    "    everything else 14m48s  tools, model, hooks, auto-mode checks" "$out"
+  refutes "session split: and no tools line" grep -q 'tools running' <<< "$out"
+
+  # Tool timing on, nothing timed yet: the same.
+  sb_new 100 TOOL_TIMING=on
+  is "session split: nothing timed and nothing asked" \
+    "  turn time       1m40s
+    everything else 1m40s   tools, model, hooks, auto-mode checks" "$(sb_block)"
+
+  sb_new 100
+  is "session split: nothing asked and no tool timing is no block" "" "$(sb_block)"
+  refutes "session split: nor a subagent line" grep -q 'subagent' <<< "$(sb_run)"
+
+  sb_new 100
+  sb_wait 10 20 approval make answered 1
+  is "session split: a subagent's wait is only on its own line" \
+    "  turn time       1m40s
+    everything else 1m40s   tools, model, hooks, auto-mode checks
+  subagent prompts  1 approval, 10s" "$(sb_block)"
+
+  # The staged answers win over the config, both ways.
+  sb_new 100 TOOL_TIMING=on
+  sb_span 10 40; sb_wait 60 75
+  printf 'WAIT_TIMING=off\n' > "$CLAUDE_TIMESTAMP_CONFIG"
+  is "session split: the staged wait timing wins when on" "15 30" \
+    "$(sb_run --json | jq -r '.claude_waited | "\(.waited_secs) \(.tools_secs)"')"
+  ct_stage_flag sb waittiming off
+  : > "$CLAUDE_TIMESTAMP_CONFIG"
+  is "session split json: wait timing off is null" "null" "$(sb_run --json | jq '.claude_waited')"
+  is "session split: and waits are part of the rest" \
+    "  turn time       1m40s
+    tools running   30s
+    everything else 1m10s   waiting on you, model, hooks, auto-mode checks" "$(sb_block)"
+  ct_stage_flag sb waittiming on
+  ct_stage_flag sb tooltiming off
+  is "session split: tool timing off leaves old spans out" "null 85" \
+    "$(sb_run --json | jq -r '.claude_waited | "\(.tools_secs) \(.rest_secs)"')"
+
+  # The spans, as the tool hook writes them.
+  sb_call() {
+    jq -cn --argjson top "${1:-null}" \
+      '{session_id: "sb", hook_event_name: "PostToolUse", tool_name: "Read", tool_input: {}, duration_ms: 2500} + ($top // {})' \
+      | bash "$SCRIPTS/post-tool-use.sh" >/dev/null
+  }
+  sb_new 100 TOOL_TIMING=on
+  sb_call
+  is "spans: one line a timed call, as long as it took" "1|2500" \
+    "$(awk -F '\t' 'NF == 2 { n++; d = $2 - $1 } END { printf "%d|%d", n, d }' "$sb_base.spans")"
+  is_near "spans: ending when it came back" "$(date +%s)000" "$(cut -f2 "$sb_base.spans")" 5000
+  sb_call '{"agent_id":"a1"}'
+  sb_call '{"duration_ms":null}'
+  is "spans: not for a subagent, nor without a duration" "1" "$(wc -l < "$sb_base.spans" | tr -d ' ')"
+  sb_new 100
+  sb_call
+  refutes "spans: none without tool timing" test -e "$sb_base.spans"
+else
+  skip "session breakdown" "jq is not installed"
+fi
 fresh
 
 echo

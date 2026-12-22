@@ -12,6 +12,8 @@
 #   <state>.ask-<fp>   an open prompt: opened_ms, kind, label, agent
 #   <state>.waits      this session's waits: opened_ms, closed_ms, kind, label,
 #                      outcome, and 1 when a subagent asked
+#   <state>.spans      when each timed call of the main conversation ran:
+#                      start_ms, end_ms. Written by post-tool-use.sh
 #
 # What was not measured is kept as "-" and counted, never estimated. Neither
 # file holds a question, an answer, a command line or a path: the fingerprint
@@ -225,6 +227,101 @@ ct_ask_settle() {
       fi
     fi
   done
+  return 0
+}
+
+# Where this session's turn time went, up to now.
+#   $1 the state file   $2 now (epoch)
+#
+# Assigns _CT_SPLIT_TURN, _CT_SPLIT_TOOLS, _CT_SPLIT_WAIT and _CT_SPLIT_REST in
+# whole seconds; the last three add up to the first. _CT_SPLIT_TOOLS is "-",
+# and its time part of the rest, when no call was ever timed.
+#
+# A turn is a closed one from the timeline or the one still running. Everything
+# else is clipped to the turns. A moment inside a main-conversation wait is
+# waiting, whatever was running then; a moment inside a call and no wait is
+# tools. So the parts cannot add up to more than the turns, and calls that ran
+# side by side count once. The turns and the calls of a subagent are not here.
+#
+# Each interval becomes a +1 and a -1, and one pass over them in time order adds
+# up what was open between each two.
+ct_turn_split() {
+  local base="${1:-}" now="${2:-0}" start=0 turn=0 waited=0 tools=0
+  [ -e "${base}.closed" ] || start="$(ct_read_counter "$base")"
+  read -r turn waited tools <<< "$(
+    {
+      if [ -r "${base}.turnlog" ]; then
+        awk -F '\t' 'NF == 9 && $2 ~ /^[0-9]+$/ && $3 ~ /^[0-9]+$/ && ($9 == "stop" || $9 == "interrupted" || $9 == "error") {
+          printf "t %.0f %.0f\n", $2 * 1000, $3 * 1000 }' "${base}.turnlog"
+      fi
+      if [ "$start" -gt 0 ]; then printf 't %s000 %s000\n' "$start" "$now"; fi
+      if [ -r "${base}.waits" ]; then
+        awk -F '\t' 'NF == 6 && $1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+$/ && ($5 == "answered" || $5 == "denied") && $6 == "0" {
+          print "w", $1, $2 }' "${base}.waits"
+      fi
+      if [ -r "${base}.spans" ]; then
+        awk -F '\t' 'NF == 2 && $1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+$/ { print "s", $1, $2 }' "${base}.spans"
+      fi
+    } 2>/dev/null \
+      | awk '$3 + 0 > $2 + 0 { print $2, $1, 1; print $3, $1, -1 }' \
+      | LC_ALL=C sort -n \
+      | awk 'open["t"] > 0 {
+               d = $1 - prev; turn += d
+               if (open["w"] > 0) w += d; else if (open["s"] > 0) s += d
+             }
+             { prev = $1; open[$2] += $3 }
+             END { printf "%d %d %d\n", turn / 1000, w / 1000, s / 1000 }'
+  )" || :
+  _CT_SPLIT_TURN="${turn:-0}"
+  _CT_SPLIT_WAIT="${waited:-0}"
+  _CT_SPLIT_TOOLS="-"
+  [ ! -r "${base}.spans" ] || _CT_SPLIT_TOOLS="${tools:-0}"
+  _CT_SPLIT_REST=$(( _CT_SPLIT_TURN - _CT_SPLIT_WAIT - ${tools:-0} ))
+  return 0
+}
+
+# The session's prompts added up, one row for each kind and asker:
+#   kind, main|sub, asked, denied, unmeasured, total_ms, median_ms, max_ms
+# asked counts the answered and the denied, and the three figures are theirs:
+# what was not measured is only counted. The median of an even count is the
+# mean of the middle two, rounded down.
+#   $1 the state file
+ct_wait_summary() {
+  local file="${1:-}.waits" tab=$'\t'
+  [ -r "$file" ] || return 0
+  awk -F '\t' -v OFS='\t' '
+    NF == 6 && ($3 == "question" || $3 == "plan" || $3 == "approval") && ($6 == "0" || $6 == "1") {
+      who = $6 == "1" ? "sub" : "main"
+      if ($5 == "unmeasured") print $3, who, $5, -1
+      else if (($5 == "answered" || $5 == "denied") && $1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+$/ && $2 + 0 >= $1 + 0)
+        print $3, who, $5, sprintf("%.0f", $2 - $1)
+    }' "$file" 2>/dev/null \
+    | LC_ALL=C sort -t "$tab" -k1,1 -k2,2 -k4,4n \
+    | awk -F '\t' -v OFS='\t' '
+        function row(   median) {
+          if (key == "") return
+          median = 0
+          if (n) median = int((ms[int((n + 1) / 2)] + ms[int(n / 2) + 1]) / 2)
+          print kind, who, n + 0, denied + 0, unmeasured + 0, sprintf("%.0f", total), sprintf("%.0f", median), sprintf("%.0f", n ? ms[n] : 0)
+        }
+        $1 OFS $2 != key { row(); key = $1 OFS $2; kind = $1; who = $2; n = denied = unmeasured = total = 0 }
+        $3 == "unmeasured" { unmeasured++; next }
+        { ms[++n] = $4; total += $4; if ($3 == "denied") denied++ }
+        END { row() }'
+  return 0
+}
+
+# What the main conversation's approvals were for: label, total_ms, asked, most
+# time first.
+#   $1 the state file
+ct_wait_labels() {
+  local file="${1:-}.waits" tab=$'\t'
+  [ -r "$file" ] || return 0
+  awk -F '\t' -v OFS='\t' '
+    NF == 6 && $1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+$/ && $2 + 0 >= $1 + 0 && $3 == "approval" && ($5 == "answered" || $5 == "denied") && $6 == "0" {
+      total[$4] += $2 - $1; asked[$4]++ }
+    END { for (l in total) print l, sprintf("%.0f", total[l]), asked[l] }' "$file" 2>/dev/null \
+    | LC_ALL=C sort -t "$tab" -k2,2nr -k1,1
   return 0
 }
 

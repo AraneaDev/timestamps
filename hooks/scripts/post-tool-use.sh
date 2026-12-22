@@ -53,9 +53,12 @@ if ct_ask_any; then asking=true; fi
 # hook needs to find its own state.
 command -v jq >/dev/null 2>&1 || exit 0
 
-# When this call arrived, for the wait it may end. Taken before jq runs, and
-# only with a prompt open: older bash forks for it.
-if [ "$asking" = true ]; then
+# When this call arrived: the end of its span, and where the wait it may end
+# is counted back from. Taken before jq runs wherever that costs nothing. Older
+# bash forks for it, so there only with a prompt open, and a span takes its
+# time further down.
+arrived_ms=""
+if [ "$asking" = true ] || [ -n "${EPOCHREALTIME:-}" ]; then
   ct_epoch_ms_var
   arrived_ms="$_CT_NOW_MS"
 fi
@@ -194,6 +197,13 @@ if [ "$ct_timing" = "on" ] && [ -n "$ms" ] && ct_state_ready \
   # The session-wide log answers "what made this session slow"; this one
   # answers "what made this reply slow". Both need the same line.
   printf '%s %s %s\n' "$tool_name" "$seconds" "$outcome" >> "${_CT_STATE_FILE}.turntools"
+
+  # And when it ran, for the session report's split of turn time. Only the
+  # main conversation's: a subagent's calls overlap its own or outlast them.
+  if [ -z "$agent_id" ]; then
+    if [ -z "$arrived_ms" ]; then ct_epoch_ms_var; arrived_ms="$_CT_NOW_MS"; fi
+    printf '%s\t%s\n' "$(( arrived_ms - ms ))" "$arrived_ms" 2>/dev/null >> "${_CT_STATE_FILE}.spans" || :
+  fi
 fi
 
 # What the model is told. Both notes are facts only; the time-awareness skill
