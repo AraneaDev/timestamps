@@ -28,7 +28,8 @@ A call is listed when it took five seconds or more, or was stopped at its
 limit. It is marked `▲` when it ran one and a half times its usual time or
 more, `■` when it was stopped at its limit and `✗` when it failed. A chain of
 commands has no single name, so it is listed as several commands; a call made
-by a subagent says so. "The rest" is a turn's time less its listed calls, and
+by a subagent says so. "The rest" is a turn's time less its listed calls, so it
+includes thinking, writing, shorter calls and any time a prompt waited on you. It
 is left out when calls ran side by side and add up to more than the turn.
 
 ## All eight tabs

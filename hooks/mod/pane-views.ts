@@ -502,7 +502,12 @@ function turnDetail(turn: PaneTurn, calls: PaneCall[], usual: Map<string, number
   })
   // Calls that ran side by side add up to more than the turn; a running turn's remainder is still moving.
   if (rest >= 1 && turn.how !== 'running') {
-    rows.push({ key: 'detail-rest', segments: clip([{ text: ' '.repeat(9) }, { text: padStart(fmt(rest), 8), dim: true }, { text: '  ░ thinking, writing, calls under 5s', dim: true }], w) })
+    // Wrapped under its own text where the detail is narrow: it is the one place
+    // that says what the remainder holds.
+    wrap('thinking, writing, waiting on you, calls under 5s', Math.max(8, w - 21)).forEach((part, i) => {
+      const lead = i === 0 ? [{ text: ' '.repeat(9) }, { text: padStart(fmt(rest), 8), dim: true }, { text: `  ░ ${part}`, dim: true }] : [{ text: `${' '.repeat(21)}${part}`, dim: true }]
+      rows.push({ key: i === 0 ? 'detail-rest' : `detail-rest-${i}`, segments: clip(lead, w) })
+    })
   }
   return rows
 }

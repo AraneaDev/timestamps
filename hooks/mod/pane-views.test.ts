@@ -119,7 +119,16 @@ test('turns, stacked: the list, then the marked turn with its calls in the order
     '  22:29:51      9s  ■ WebFetch  ✗ failed',
     '  22:31:10     30s  ■ Bash, several commands (subagent)',
   ])
-  expect(rowOf(drawn, 'thinking, writing')).toBe('            23m23s  ░ thinking, writing, calls under 5s')
+  expect(rowOf(drawn, 'thinking, writing')).toBe('            23m23s  ░ thinking, writing, waiting on you, calls under 5s')
+})
+
+test('turns: what the remainder can be wraps in a narrow detail, and nothing of it is cut', () => {
+  for (const columns of [102, 120, 50, 36]) {
+    const rest = paneLayout(data, at('turns', 1), columns, 60, clock).rows.map(r => r.segments.map(s => s.text).join(''))
+    const i = rest.findIndex(l => l.includes('░ thinking'))
+    const said = [rest[i]?.split('░')[1] ?? '', ...rest.slice(i + 1, i + 6)].join(' ').replace(/ +/g, ' ').trim()
+    expect([columns, said.startsWith('thinking, writing, waiting on you, calls under 5s')]).toEqual([columns, true])
+  }
 })
 
 test('turns, wide: the detail sits beside the list', () => {
