@@ -17,6 +17,30 @@ test('the report is read whole, and entries that are not whole are left out', ()
   expect(data.history.map(s => s.project)).toEqual([null, 'app', 'site'])
 })
 
+test('the waits and the approvals are read whole', () => {
+  expect([data.claudeWaited?.turnSecs, data.claudeWaited?.toolsSecs, data.claudeWaited?.waitedSecs, data.claudeWaited?.restSecs]).toEqual([2100, 402, 431, 1267])
+  expect(data.claudeWaited?.kinds.approval).toEqual({ asked: 10, denied: 1, unmeasured: 1, secs: 236, typicalSecs: 14, longestSecs: 102 })
+  expect(data.claudeWaited?.labels[0]).toEqual({ label: 'git push', secs: 151, asked: 3 })
+  expect(data.claudeWaited?.subagents).toEqual({ asked: 1, unmeasured: 0, secs: 19 })
+  expect(data.approvals[0]).toEqual({ label: 'git push', asked: 14, denied: 1, typicalMs: 38_000, longestMs: 720_000, last: 1_700_002_000 })
+})
+
+test('a report without the waits, from an older setup.sh or with wait timing off, has none', () => {
+  const { claude_waited: _, ...session } = REPORT.session
+  const { approvals: __, ...report } = REPORT
+  const older = parsePane(JSON.stringify({ ...report, session }))!
+  expect([older.claudeWaited, older.approvals, older.turns.length]).toEqual([null, [], 3])
+  expect(parsePane(JSON.stringify({ ...REPORT, session: { ...session, claude_waited: null } }))!.claudeWaited).toBe(null)
+})
+
+test('waits that are not whole are left out, and so is a malformed approval or label', () => {
+  const read = (claude_waited: unknown) => parsePane(JSON.stringify({ ...REPORT, session: { ...REPORT.session, claude_waited } }))!.claudeWaited
+  expect([read('x'), read({}), read({ ...REPORT.session.claude_waited, waited_secs: 'x' }), read({ ...REPORT.session.claude_waited, kinds: null })]).toEqual([null, null, null, null])
+  expect(read({ ...REPORT.session.claude_waited, labels: ['x', { label: 'git push' }, { label: 'rm', secs: 3, asked: 1 }] })?.labels).toEqual([{ label: 'rm', secs: 3, asked: 1 }])
+  const approvals = ['x', { label: 'a', asked: 1 }, { asked: 1, typical_ms: 1, longest_ms: 1 }, { label: 'b', asked: 'x', typical_ms: 1, longest_ms: 1 }, REPORT.approvals[1]]
+  expect(parsePane(JSON.stringify({ ...REPORT, approvals }))!.approvals.map(a => a.label)).toEqual(['npm install'])
+})
+
 test('a session with no record yet still has its memory and history', () => {
   const none = parsePane(JSON.stringify({ ...REPORT, session: null }))!
   expect([none.hasSession, none.turns.length, none.checks.length, none.commands.length, none.history.length]).toEqual([false, 0, 0, 4, 3])

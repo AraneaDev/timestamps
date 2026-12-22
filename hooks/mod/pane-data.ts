@@ -3,7 +3,7 @@
 // of it; this only reads and arranges. A document that is not the expected
 // shape yields nothing rather than a half-drawn pane, and a list entry that
 // is not whole is left out, as bash leaves out a torn line.
-import type { PaneCall, PaneCheck, PaneCommand, PaneData, PaneNote, PaneOutcome, PaneSession, PaneSetting, PaneTurn } from '../../types'
+import type { PaneApproval, PaneCall, PaneCheck, PaneCommand, PaneData, PaneNote, PaneOutcome, PaneSession, PaneSetting, PaneTurn, PaneWaited, PaneWaitKind } from '../../types'
 
 type Json = Record<string, unknown>
 
@@ -24,6 +24,43 @@ function each<T>(v: unknown, read: (o: Json) => T | undefined): T[] {
 }
 
 const HOW: Record<string, PaneTurn['how']> = { stop: 'stop', interrupted: 'interrupted', error: 'error', open: 'running' }
+
+// A kind that is not there reads as never asked.
+function waitKind(v: unknown): PaneWaitKind {
+  const o = isObject(v) ? v : {}
+  return {
+    asked: num(o.asked) ?? 0,
+    denied: num(o.denied) ?? 0,
+    unmeasured: num(o.unmeasured) ?? 0,
+    secs: num(o.secs) ?? 0,
+    typicalSecs: num(o.typical_secs) ?? null,
+    longestSecs: num(o.longest_secs) ?? null,
+  }
+}
+
+/** The session's waits, or null where the figures every view of them needs are missing. */
+function claudeWaited(v: unknown): PaneWaited | null {
+  if (!isObject(v) || !isObject(v.kinds)) return null
+  const turnSecs = num(v.turn_secs)
+  const waitedSecs = num(v.waited_secs)
+  const restSecs = num(v.rest_secs)
+  if (turnSecs === undefined || waitedSecs === undefined || restSecs === undefined) return null
+  const subagents = isObject(v.subagents) ? v.subagents : {}
+  return {
+    turnSecs,
+    toolsSecs: num(v.tools_secs) ?? null,
+    waitedSecs,
+    restSecs,
+    kinds: { question: waitKind(v.kinds.question), plan: waitKind(v.kinds.plan), approval: waitKind(v.kinds.approval) },
+    labels: each(v.labels, o => {
+      const label = text(o.label)
+      const secs = num(o.secs)
+      const asked = num(o.asked)
+      return label === undefined || secs === undefined || asked === undefined ? undefined : { label, secs, asked }
+    }),
+    subagents: { asked: num(subagents.asked) ?? 0, unmeasured: num(subagents.unmeasured) ?? 0, secs: num(subagents.secs) ?? 0 },
+  }
+}
 
 export function parsePane(json: string): PaneData | undefined {
   let doc: unknown
@@ -82,6 +119,16 @@ export function parsePane(json: string): PaneData | undefined {
             limitMs: num(o.limit_ms) ?? 0,
             maxMs: num(o.max_ms) ?? 0,
           }
+    }),
+    claudeWaited: claudeWaited(session?.claude_waited),
+    approvals: each(doc.approvals, (o): PaneApproval | undefined => {
+      const label = text(o.label)
+      const asked = num(o.asked)
+      const typicalMs = num(o.typical_ms)
+      const longestMs = num(o.longest_ms)
+      return label === undefined || asked === undefined || typicalMs === undefined || longestMs === undefined
+        ? undefined
+        : { label, asked, denied: num(o.denied) ?? 0, typicalMs, longestMs, last: num(o.last) ?? 0 }
     }),
     told: each(doc.told, (o): PaneNote | undefined => {
       const at = num(o.at)

@@ -3,7 +3,7 @@
 // the room there is into rows, and live.tsx draws them. Every section stands
 // on a blank row and a rule, with a cell of margin either side, so the pane
 // reads as a page rather than a dump.
-import type { PaneCall, PaneCheck, PaneCommand, PaneData, PaneSetting, PaneTab, PaneTurn, PaneView } from '../../types'
+import type { PaneCall, PaneCheck, PaneCommand, PaneData, PaneSetting, PaneTab, PaneTurn, PaneView, PaneWaited } from '../../types'
 import { formatDuration } from './format.ts'
 import { callName, callsByTurn, checkState, composition, days, overUsual, OVER_USUAL, usualOf, workingSeconds } from './pane-data.ts'
 import type { Share } from './pane-data.ts'
@@ -249,6 +249,53 @@ function checksSummary(checks: readonly PaneCheck[]): string {
   return parts.join(' · ')
 }
 
+/**
+ * What Claude waited on the person for: a row per kind that was asked, and
+ * under the approvals what they were for. Empty when nothing was. No bars:
+ * these are plain sums, and may come to more than the figure on the rule.
+ */
+function waiting(waited: PaneWaited, w: number): Row[] {
+  const kinds = (['question', 'plan', 'approval'] as const)
+    .map(name => ({ name, ...waited.kinds[name] }))
+    .filter(k => k.asked + k.denied + k.unmeasured > 0)
+  if (kinds.length === 0) return []
+  const top = waited.labels.slice(0, 5)
+  // A kind's name stands in the same column as a label, two cells further out.
+  const nameW = Math.max(8, Math.min(30, w - 32, Math.max(0, ...top.map(l => cells(l.label)))))
+  // Counts too long for their row go on under themselves, each kept whole: a
+  // count cut off says nothing.
+  const line = (key: string, lead: string, name: string, size: number, time: string, counts: string[]): Row[] => {
+    const head = `${lead}${padEnd(fit(name, size), size)}`
+    const under = cells(head) + 10
+    const parts: string[] = []
+    for (const count of counts) {
+      const joined = `${parts[parts.length - 1] ?? ''}, ${count}`
+      if (parts.length > 0 && cells(joined) < w - under) parts[parts.length - 1] = joined
+      else parts.push(count)
+    }
+    return parts.map((part, i) => ({
+      key: i === 0 ? key : `${key}-${i}`,
+      segments: clip(
+        [...(i === 0 ? [{ text: head }, { text: padStart(time, 8), bold: true }, { text: '  ' }] : [{ text: ' '.repeat(under) }]), { text: `${part}${i < parts.length - 1 ? ',' : ''}`, dim: true }],
+        w,
+      ),
+    }))
+  }
+  const rows: Row[] = [rule('waiting', '‖', 'Waiting on you', `${fmt(waited.waitedSecs)} Claude waited`, w), blank('gap-waiting')]
+  for (const k of kinds) {
+    const notes: string[] = []
+    if (k.asked > 0) notes.push(`${k.asked} asked`)
+    if (k.denied > 0) notes.push(`${k.denied} denied`)
+    if (k.unmeasured > 0) notes.push(`${k.unmeasured} not measured`)
+    rows.push(...line(`waiting-${k.name}`, ' ', `${k.name}s`, nameW + 2, k.asked > 0 ? fmt(k.secs) : '-', notes))
+    if (k.name !== 'approval') continue
+    top.forEach((l, i) => rows.push(...line(`waiting-label-${i}`, '   ', l.label, nameW, fmt(l.secs), [plural(l.asked, 'time')])))
+    if (waited.labels.length > top.length) rows.push(dimText('waiting-more', `   +${waited.labels.length - top.length} more`))
+  }
+  rows.push(blank('gap-waiting-end'))
+  return rows
+}
+
 const KIND_HUE: Record<string, string | undefined> = { stopped: WARN, checks: WARN, raised: ACCENT, slow: undefined }
 
 /** The headline figures as one line, for a room too short to spend four rows on a frame. */
@@ -275,6 +322,8 @@ function overview(data: PaneData, view: PaneView, w: number, clock: Clock, isCom
         { figure: String(data.turns.length), label: 'turns', color: TURN_HUE },
         { figure: fmt(data.waiting), label: 'you waited', color: 'merged' },
         { figure: fmt(data.away), label: 'away', color: 'ide' },
+        // The other direction from 'you waited': the person kept Claude waiting.
+        ...(data.claudeWaited === null ? [] : [{ figure: fmt(data.claudeWaited.waitedSecs), label: 'Claude waited', color: data.claudeWaited.waitedSecs > 0 ? TITLE : OK }]),
         { figure: String(data.calls.length), label: 'slow calls', color: ACCENT },
         { figure: String(stopped), label: 'stopped', color: stopped > 0 ? WARN : OK },
         { figure: String(failed), label: 'failed', color: failed > 0 ? BAD : OK },
@@ -291,7 +340,6 @@ function overview(data: PaneData, view: PaneView, w: number, clock: Clock, isCom
     body.rows.push(...legend('went-legend', parts, working * 1000, w - 1).map(r => ({ key: r.key, segments: [{ text: ' ' }, ...r.segments] })))
   }
   body.rows.push(blank('gap-went-end'))
-
   const over = overUsual(data)
   body.rows.push(rule('over', '▲', 'Over their usual', over.length > 0 ? plural(over.length, 'call') : '', w, WARN), blank('gap-over'))
   if (over.length === 0) body.rows.push(dimText('over-none', ' No call ran well over its usual time.'))
@@ -334,6 +382,10 @@ function overview(data: PaneData, view: PaneView, w: number, clock: Clock, isCom
     }
   }
   body.rows.push(blank('gap-longest-end'))
+
+  // Below the rows the marker stands on: above them it would push the first
+  // out of a short room, and the page would open scrolled past its figures.
+  if (data.claudeWaited !== null) body.rows.push(...waiting(data.claudeWaited, w))
 
   body.rows.push(rule('checks', '✓', 'Checks', checksSummary(data.checks), w, OK), blank('gap-checks'))
   if (data.checks.length === 0) body.rows.push(dimText('checks-none', ' No check has run yet: a command with test, lint, check or build in it.'))
@@ -537,12 +589,45 @@ function commandDetail(data: PaneData, command: PaneCommand, w: number, clock: C
   return rows
 }
 
+// The approvals of this project, under the commands: the time in a label's
+// row is the person's, not the command's.
+function approvals(data: PaneData, w: number): Row[] {
+  if (data.approvals.length === 0) return []
+  const top = data.approvals.slice(0, 10)
+  // Room beside the figures for the header's words and for what was denied.
+  const nameW = Math.max(9, Math.min(30, w - 36, Math.max(...top.map(a => cells(a.label)))))
+  const note = data.project === null ? '' : `${data.approvals.length} in ${data.project}`
+  const rows: Row[] = [
+    blank('gap-approvals-above'),
+    rule('approvals', '‖', 'Approvals', note, w),
+    blank('gap-approvals'),
+    { key: 'approvals-head', segments: clip([{ text: `  ${padEnd('asked for', nameW)}${padStart('asked', 7)}${padStart('typical', 8)}${padStart('longest', 8)}`, dim: true }], w) },
+  ]
+  top.forEach((a, i) =>
+    rows.push({
+      key: `approval-${i}`,
+      segments: clip(
+        [
+          { text: `  ${padEnd(fit(a.label, nameW), nameW)}` },
+          { text: padStart(String(a.asked), 7), dim: true },
+          { text: padStart(span(a.typicalMs), 8), bold: true },
+          { text: padStart(span(a.longestMs), 8), dim: true },
+          ...(a.denied > 0 ? [{ text: `  ${a.denied} denied`, color: WARN }] : []),
+        ],
+        w,
+      ),
+    }),
+  )
+  if (data.approvals.length > top.length) rows.push(dimText('approvals-more', `  +${data.approvals.length - top.length} more`))
+  return rows
+}
+
 function commands(data: PaneData, view: PaneView, w: number, room: number, clock: Clock): Body {
   const order = commandOrder(data, view.isByTime)
   const head = rule('commands', '◔', 'Commands', data.project === null ? '' : `${order.length} remembered in ${data.project}`, w)
   if (order.length === 0) {
     const why = data.project === null ? ' This directory is not in a project, so nothing is remembered here.' : ' Nothing remembered for this project yet.'
-    return { rows: [head, blank('gap-commands'), dimText('commands-none', why)], targets: [] }
+    return { rows: [head, blank('gap-commands'), dimText('commands-none', why), ...approvals(data, w)], targets: [] }
   }
   const isWide = w >= 100
   const listW = isWide ? Math.min(64, Math.floor(w * 0.5)) : w
@@ -584,7 +669,7 @@ function commands(data: PaneData, view: PaneView, w: number, room: number, clock
   if (below > 0) list.push(more('commands-below', below, '↓'))
   const chosen = order[marker]
   const detail = chosen === undefined ? [] : commandDetail(data, chosen, isWide ? w - listW - 3 : w, clock)
-  return { rows: split(list, detail, listW, isWide), targets: order.map(() => null) }
+  return { rows: [...split(list, detail, listW, isWide), ...approvals(data, w)], targets: order.map(() => null) }
 }
 
 // ---------------------------------------------------------------- checks --
