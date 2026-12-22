@@ -726,10 +726,14 @@ ct_turn_open() {
 # Close a turn, by session id rather than by path, so no caller has to know the
 # layout. Idempotent: a hook can cause the model to run again, so a turn seeing
 # two closes is a case to survive rather than one to assume away.
+#
+# No prompt of the main conversation outlives its turn, so one still open here
+# was never answered by a call. Needs lib/waits.sh sourced as well.
 ct_turn_close() {
   local sid="${1:-}" ended="${2:-0}" how="${3:-stop}" timing="${4:-}" base
   ct_state_file_var "$sid" || return 0
   base="$_CT_STATE_FILE"
+  ct_ask_settle "$sid" main unmeasured ""
   ct_close_turn "$base" "$ended" "$how" "$timing"
   return 0
 }
@@ -928,7 +932,7 @@ ct_take_away() {
 }
 
 # Note that a message was drawn. Read by the prompt and session-end hooks to
-# close a turn that ended in an interrupt rather than a Stop.
+# close a turn that no Stop or Interrupt ever ended.
 ct_note_message() {
   local sid="${1:-}" now="${2:-0}" base
   ct_state_file_var "$sid" || return 0

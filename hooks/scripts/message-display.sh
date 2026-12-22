@@ -8,8 +8,8 @@
 # It draws, and it keeps only what drawing needs: the last message's time and
 # the last date rendered. The idle divider and the midnight rollover read
 # those, and the last message's time has a second reader -- the prompt hook,
-# which falls back to it to close a turn that ended in an interrupt rather
-# than a Stop. The session's accounts are kept by the prompt and stop hooks,
+# which falls back to it to close a turn that no event ended. The
+# session's accounts are kept by the prompt and stop hooks,
 # which is where a turn actually begins and ends.
 #
 # The event fires repeatedly as a message streams, with a zero-based `index`

@@ -5356,7 +5356,7 @@ is "turn close: and the close does not recreate it" "0" \
 is "turn close: an unusable id does not abort an errexit hook" "ok" \
   "$(env bash -c '
        set -euo pipefail
-       . "$1/lib/config.sh"; . "$1/lib/state.sh"
+       . "$1/lib/config.sh"; . "$1/lib/state.sh"; . "$1/lib/waits.sh"
        ct_turn_close "" 1
        ct_turn_close "///" 1
        echo ok
@@ -5365,7 +5365,7 @@ is "turn close: an unusable id does not abort an errexit hook" "ok" \
 is "turn close: nor does a session with nothing to close" "ok" \
   "$(env bash -c '
        set -euo pipefail
-       . "$1/lib/config.sh"; . "$1/lib/state.sh"
+       . "$1/lib/config.sh"; . "$1/lib/state.sh"; . "$1/lib/waits.sh"
        ct_turn_close "tc-errexit" 1
        echo ok
      ' _ "$SCRIPTS" 2>/dev/null)"
@@ -7704,6 +7704,103 @@ if command -v jq >/dev/null 2>&1; then
   is "wait: and nothing else is recorded" "" \
     "$(cat "$(ct_state_file aw).tools" "$(ct_state_file aw).turntools" "$CLAUDE_TIMESTAMP_COMMANDS" 2>/dev/null)"
 
+  # The prompts no call comes back for. $1 event, $2 reason
+  aw_event() {
+    printf '{"session_id":"aw","cwd":"%s","hook_event_name":"%s","reason":"%s"}' "$WORK/proj-w" "$1" "${2:-}" \
+      | bash "$SCRIPTS/stop.sh"
+  }
+  aw_end() {
+    printf '{"session_id":"aw","cwd":"%s"}' "$WORK/proj-w" | bash "$SCRIPTS/session-end.sh" >/dev/null
+  }
+  # The closed turns as their "how", and the file as "label|outcome".
+  aw_turns() { cut -f9 "$(ct_state_file aw).turnlog" 2>/dev/null | tr '\n' ' '; }
+  aw_rows() { awk -F '\t' 'NF == 6 { print $4 "|" $6 }' "$CLAUDE_TIMESTAMP_WAITS" 2>/dev/null | sort | tr '\n' ' '; }
+
+  aw_start
+  aw_ask Bash "$aw_push"
+  aw_back 60
+  aw_event Interrupt permission_denied
+  is "wait refused: recorded as denied" "approval|git push origin|denied|0" "$(aw_list)"
+  is_near "wait refused: with its time" 60 "$(aw_secs)"
+  is "wait refused: and written to the file" "proj-w|approval|git push origin|denied" "$(aw_tsv)"
+  is "wait refused: the marker is gone" "0" "$(aw_open)"
+  is "wait refused: the turn closes as interrupted" "interrupted " "$(aw_turns)"
+  aw_closed="$(cat "$(ct_state_file aw).turnlog" "$(ct_state_file aw).closed" "$(ct_state_file aw).waits")"
+  aw_event Stop
+  is "wait refused: a later Stop changes nothing" "$aw_closed" \
+    "$(cat "$(ct_state_file aw).turnlog" "$(ct_state_file aw).closed" "$(ct_state_file aw).waits")"
+
+  aw_start
+  aw_ask Bash "$aw_push"
+  aw_event Interrupt permission_denied
+  is "wait refused: within a second is no wait" "0||" "$(aw_open)|$(aw_list)|$(aw_tsv)"
+
+  aw_start
+  aw_ask Bash "$aw_push"
+  aw_back 60
+  aw_event Interrupt stop
+  is "wait interrupted: another reason is unmeasured" "approval|git push origin|unmeasured|0" "$(aw_list)"
+  is "wait interrupted: with no end" "-" "$(cut -f2 "$(ct_state_file aw).waits")"
+
+  for aw_close in Stop StopFailure; do
+    aw_start
+    aw_ask Bash "$aw_push"
+    aw_ask Bash '{"command":"npm test"}' '{"agent_id":"a1"}'
+    aw_back 60
+    aw_event "$aw_close"
+    is "wait $aw_close: the main prompt is unmeasured" "1|approval|git push origin|unmeasured|0" \
+      "$(aw_open)|$(aw_list)"
+    aw_done Bash '{"command":"npm test"}' 1000 '{"agent_id":"a1"}'
+    is "wait $aw_close: a subagent's prompt is still answered" "0|approval|npm test|answered|1" \
+      "$(aw_open)|$(aw_list | tail -1)"
+  done
+
+  aw_start
+  aw_ask Bash "$aw_push"
+  aw_back 60
+  aw_done Bash "$aw_push" 1000
+  aw_event Stop
+  is "wait Stop: an answered prompt is not counted again" "approval|git push origin|answered|0" "$(aw_list)"
+
+  aw_start
+  aw_ask Bash "$aw_push"
+  aw_back 60
+  aw_prompt aw
+  is "wait next prompt: an unclosed turn's prompt is unmeasured" "0|approval|git push origin|unmeasured|0" \
+    "$(aw_open)|$(aw_list)"
+
+  aw_start
+  aw_ask Bash "$aw_push"
+  aw_ask Bash '{"command":"npm test"}' '{"agent_id":"a1"}'
+  aw_back 60
+  aw_end
+  is "wait session end: every prompt is settled" "git push origin|unmeasured npm test|unmeasured " "$(aw_rows)"
+  is "wait session end: before the state is cleared" "0|no" \
+    "$(aw_open)|$([ -e "$(ct_state_file aw).waits" ] && echo yes || echo no)"
+
+  for aw_close in end Interrupt; do
+    aw_start
+    aw_ask Bash "$aw_push"
+    aw_back 60
+    ct_stage_flag aw waittiming off
+    if [ "$aw_close" = "end" ]; then aw_end; else aw_event Interrupt permission_denied; fi
+    is "wait switched off, $aw_close: removed and not recorded" "0||" "$(aw_open)|$(aw_list)|$(aw_tsv)"
+  done
+
+  # Session end bounds the file, whatever the switches say.
+  for aw_off in ENABLED=on ENABLED=off; do
+    aw_start "$aw_off"
+    printf '%s\tp\tapproval\tmake\t5000\tanswered\n' "$(( $(date +%s) - 91 * 86400 ))" > "$CLAUDE_TIMESTAMP_WAITS"
+    printf '%s\tp\tapproval\tkept\t5000\tanswered\n' "$(date +%s)" >> "$CLAUDE_TIMESTAMP_WAITS"
+    printf '%s\tp\tapproval\ttorn\t12' "$(date +%s)" >> "$CLAUDE_TIMESTAMP_WAITS"
+    aw_end
+    is "wait session end, $aw_off: old and torn rows go" "kept|answered " "$(aw_rows)"
+    is "wait session end, $aw_off: one line is left" "1" "$(grep -c '' "$CLAUDE_TIMESTAMP_WAITS")"
+  done
+
+  is "wait hook: Interrupt closes the turn, five seconds" "1 5 stop.sh" \
+    "$(jq -r '.hooks.Interrupt | "\(length) \(.[0].hooks[0].timeout) \(.[0].hooks[0].command | split("/") | last | rtrimstr("\""))"' "$ROOT/hooks/hooks.json")"
+
   # Fixed times, so the threshold itself is what decides.
   fresh
   ct_ask_open th 1-1 1000000 approval x
@@ -7741,6 +7838,23 @@ if command -v jq >/dev/null 2>&1; then
 else
   skip "wait timing" "jq is not installed"
 fi
+wp_now=2000000000
+wp_file="$WORK/prune-waits.tsv"
+{
+  printf '%s\tp\tapproval\told\t5000\tanswered\n' "$(( wp_now - 91 * 86400 ))"
+  printf '%s\tp\tapproval\tedge\t5000\tdenied\n' "$(( wp_now - 90 * 86400 ))"
+  printf '%s\tp\tquestion\tAskUserQuestion\t-\tunmeasured\n' "$wp_now"
+  printf '%s\tp\tapproval\tcut\t5000\tansw\n' "$wp_now"
+  printf '%s\tp\tapproval\ttorn\t12' "$wp_now"
+} > "$wp_file"
+ct_prune_waits "$wp_file" "$wp_now"
+is "wait prune: whole rows of the last 90 days" "edge AskUserQuestion " "$(cut -f4 "$wp_file" | tr '\n' ' ')"
+awk -v now="$wp_now" 'BEGIN { for (i = 1; i <= 5001; i++) printf "%d\tp\tapproval\tk%d\t1000\tanswered\n", now, i }' > "$wp_file"
+ct_prune_waits "$wp_file" "$wp_now"
+is "wait prune: at most 5000 lines, newest kept" "5000|k2" \
+  "$(wc -l < "$wp_file" | tr -d ' ')|$(head -n 1 "$wp_file" | cut -f4)"
+asserts "wait prune: a missing file is fine" ct_prune_waits "$WORK/absent.tsv" "$wp_now"
+
 is "wait hook: without jq it does nothing" "|0" \
   "$(printf '{"session_id":"x"}' | PATH=/nonexistent "$BASH" "$SCRIPTS/permission-request.sh" 2>/dev/null; printf '|%s' "$?")"
 fresh

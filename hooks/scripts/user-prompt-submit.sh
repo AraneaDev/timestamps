@@ -28,6 +28,7 @@ command -v jq >/dev/null 2>&1 || exit 0
 CT_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib"
 source "$CT_LIB/config.sh"
 source "$CT_LIB/state.sh"
+source "$CT_LIB/waits.sh"
 
 input="$(cat)"
 
@@ -140,8 +141,8 @@ fi
 if state_file="$(ct_state_file "$session_id")"; then
   now="$(date +%s)"
 
-  # A turn still open when the next prompt arrives ended without a Stop, which
-  # is what an interrupt looks like from here. It contributes the part of
+  # A turn still open when the next prompt arrives ended without an event, as
+  # an interrupt does on Claude Code before 2.1.335. It contributes the part of
   # itself that was observed: up to the last message drawn on screen. This has
   # to happen before the new turn is opened, or the evidence is gone.
   ct_turn_close "$session_id" "$(ct_read_counter "${state_file}.last")" interrupted "${prev_timing:-}"

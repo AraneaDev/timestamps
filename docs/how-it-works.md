@@ -9,9 +9,9 @@ and `INJECT_CONTEXT=false` switches them off.
 | Hook | Job |
 | --- | --- |
 | `SessionStart` | Check `jq`, prune old state, point a new user at `/timestamps:configure`; tell Claude how long ago this project or conversation was last active, and that the skill exists |
-| `UserPromptSubmit` | Open the turn, close one an interrupt left behind, tell Claude the local time |
+| `UserPromptSubmit` | Open the turn, close one that ended without an event, tell Claude the local time |
 | `MessageDisplay` | Draw the marker on the first batch of each message |
-| `Stop` / `StopFailure` | Close the turn and record what it cost |
+| `Stop` / `StopFailure` / `Interrupt` | Close the turn and record what it cost |
 | `SessionEnd` | Report the summary, record the session, clear its state |
 | `PreToolUse`, Bash calls only | Raise the call's time limit when the command memory says it would be stopped, and tell Claude. Changes that one argument and nothing else; never approves a call |
 | `PostToolUse` / `PostToolUseFailure` | Tell Claude when a turn runs long or a call was slow, and after a commit which checks are out of date; with `TOOL_TIMING=on`, record what each call cost |
@@ -24,9 +24,9 @@ session until then.
 
 A turn is opened by the prompt that started it and closed by the event that
 ended it, so what a turn cost is measured once rather than accumulated as its
-messages arrive. A turn that ends in neither `Stop` nor `StopFailure`, which is
-what an interrupt looks like from a hook, is closed by the next prompt using
-the last message it drew.
+messages arrive. An interrupted turn ends with `Interrupt`. Claude Code before
+2.1.335 does not send it, and there the next prompt closes the turn using the
+last message it drew.
 
 `MessageDisplay` fires repeatedly as a message streams. Only the first batch is
 stamped, and the rest return nothing at all, which Claude Code treats as "show

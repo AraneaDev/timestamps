@@ -2,7 +2,8 @@
 # How long Claude waited for the person: approvals, questions and plans.
 #
 # permission-request.sh opens a marker when a prompt appears; post-tool-use.sh
-# claims it when the call that raised it is done. Claude Code gives a prompt no
+# claims it when the call that raised it is done, and ct_ask_settle claims the
+# ones no call comes back for. Claude Code gives a prompt no
 # id, so the two are matched on a fingerprint of the agent, the tool and the
 # part of the input that is the same at both ends. There is no looser match: a
 # prompt that was refused has no call after it, and handing its marker to the
@@ -174,5 +175,60 @@ ct_ask_close() {
   esac
   # shellcheck disable=SC2034  # the callers' result
   _CT_WAITED_MS="$waited" _CT_WAITED_KIND="$kind" _CT_WAITED_LABEL="$label"
+  return 0
+}
+
+# Close the open prompts that no call is going to close.
+#   $1 session   $2 main|all   $3 denied|unmeasured
+#   $4 when it was refused, in ms; empty otherwise
+#
+# A refused call has no after-event, and its marker left open would be claimed
+# by the same call run later without a prompt. "main" leaves a subagent's
+# prompt alone, which can stay open after the main conversation's turn ended.
+#
+# Each one goes through ct_ask_close, so a call finishing at the same moment is
+# recorded once. With measuring switched off the marker is only removed.
+ct_ask_settle() {
+  local sid="${1:-}" scope="${2:-main}" outcome="${3:-unmeasured}" end_ms="${4:-}"
+  local base f agent
+  ct_state_file_var "$sid" || return 0
+  base="$_CT_STATE_FILE"
+  [ "$outcome" = "denied" ] || end_ms=""
+  for f in "$base".ask-*; do
+    [ -e "$f" ] || continue
+    if [ "$scope" != "all" ]; then
+      agent=""
+      IFS=$'\t' read -r _ _ _ agent 2>/dev/null < "$f" || :
+      [ "$agent" = "-" ] || continue
+    fi
+    ct_read_flag_var "$sid" "waittiming"
+    if [ "$_CT_FLAG" = "off" ]; then
+      rm -f "$f" 2>/dev/null || :
+    else
+      ct_ask_close "$sid" "${f##*.ask-}" "$end_ms" "$outcome"
+    fi
+  done
+  return 0
+}
+
+# Keep the waits file small: nothing older than 90 days and 5,000 lines at
+# most, newest kept. Anything that is not a whole six-field line is dropped.
+#   $1 the file   $2 now (epoch)
+#
+# Moved into place as ct_prune_commands does it, and for the same reasons.
+ct_prune_waits() {
+  local file="${1:-}" now="${2:-}" tmp
+  [ -f "$file" ] || return 0
+  case "$now" in ''|*[!0-9]*) return 0 ;; esac
+  tmp="$file.$$"
+  if awk -F '\t' -v cutoff="$(( now - 7776000 ))" '
+      NF == 6 && $1 ~ /^[0-9]+$/ && $5 ~ /^([0-9]+|-)$/ && ($6 == "answered" || $6 == "denied" || $6 == "unmeasured") && $1 + 0 >= cutoff {
+        line[++n] = $0
+      }
+      END { for (i = (n > 5000 ? n - 4999 : 1); i <= n; i++) print line[i] }' "$file" 2>/dev/null > "$tmp"; then
+    mv "$tmp" "$file" 2>/dev/null || rm -f "$tmp" 2>/dev/null
+  else
+    rm -f "$tmp" 2>/dev/null
+  fi
   return 0
 }

@@ -20,6 +20,7 @@ command -v jq >/dev/null 2>&1 || exit 0
 CT_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib"
 source "$CT_LIB/config.sh"
 source "$CT_LIB/state.sh"
+source "$CT_LIB/waits.sh"
 
 input="$(cat)"
 IFS=$'\x1f' read -r session_id cwd <<< "$(printf '%s' "$input" \
@@ -31,6 +32,8 @@ ct_load_config "$cwd"
 # Independent of ENABLED and COMMAND_MEMORY: switching either off keeps the
 # file, and keeping it bounded is still this plugin's job.
 ct_prune_commands "$(ct_commands_path)" "$(date +%s)"
+ct_waits_path_var
+ct_prune_waits "$_CT_WAITS_PATH" "$(date +%s)"
 
 # The memory kept before a stopped run was told from a failed one, under keys
 # that named the wrong command. It cannot be corrected and is no longer read.
@@ -49,6 +52,10 @@ if [ "$CT_ENABLED" != "on" ]; then
 fi
 
 state_file="$(ct_state_file "$session_id")" || { ct_clear_state "$session_id"; exit 0; }
+
+# Nothing answers a prompt after this, a subagent's included, and the state
+# that holds them is about to be cleared.
+ct_ask_settle "$session_id" all unmeasured ""
 
 # A session can end mid-turn, which leaves a turn no Stop ever closed. That is
 # the same reconciliation the next prompt would have done, at the one other
