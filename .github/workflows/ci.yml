@@ -79,7 +79,8 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ needs.docs-scope.outputs.docs_only == 'true' && 'ubuntu-latest' || matrix.os }}
-    timeout-minutes: 15
+    # A Windows run took up to 686 seconds before the waiting tests were added.
+    timeout-minutes: 25
     defaults:
       run:
         # Windows runners default to PowerShell; the plugin is bash throughout,
