@@ -15,7 +15,7 @@ a build that loads hooks modules. In Codex, use the [reports](reports.md).
    a command that regularly hits its time limit call for different fixes.
 
 <p align="center">
-  <img src="../assets/pane.webp" alt="The Overview tab of the pane" width="760">
+  <img src="../assets/pane.webp" alt="The Overview tab of the pane, with the time Claude waited and the Waiting on you block" width="760">
 </p>
 
 <p align="center">

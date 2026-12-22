@@ -893,6 +893,11 @@ def shot_stats():
     and a digest that outran the wait would be visibly impossible to a reader
     who adds the row up. Bash dominates every row, because that is what real
     sessions look like.
+
+    Field 9 (waits) is "kind:seconds:count" entries, as ct_wait_digest writes
+    them. The older rows have none, like sessions recorded before waits were
+    measured, and in each of the others the waits and the tool seconds together
+    stay within the waited time.
     """
     work = WORK / "stats"
     (work / "home" / ".claude").mkdir(parents=True, exist_ok=True)
@@ -909,17 +914,22 @@ def shot_stats():
         ("2026-08-07T14:02:00", 1180, 9, 260, 0, 0, "-",
          "Bash:140:8,Read:55:12,Edit:20:5,Grep:10:4"),
         ("2026-08-10T09:30:00", 5360, 44, 1490, 1800, 0, "timestamps",
-         "Bash:780:35,Read:260:58,Edit:130:28,Grep:70:20,WebFetch:45:4,Write:20:8,Glob:15:10"),
+         "Bash:780:35,Read:260:58,Edit:130:28,Grep:70:20,WebFetch:45:4,Write:20:8,Glob:15:10",
+         "approval:95:7,question:50:1"),
         ("2026-08-11T11:15:00", 3090, 27, 700, 0, 3, "api-gateway",
-         "Bash:410:18,Read:110:24,Edit:55:12,WebFetch:35:3,Grep:20:9"),
+         "Bash:410:18,Read:110:24,Edit:55:12,WebFetch:35:3,Grep:20:9",
+         "approval:40:4"),
         ("2026-08-12T09:05:00", 6240, 52, 1810, 2400, 1, "dashboard",
-         "Bash:960:44,Read:300:62,Edit:160:33,Grep:85:22,Task:60:3,WebFetch:40:4,Glob:18:12,Write:12:5"),
+         "Bash:960:44,Read:300:62,Edit:160:33,Grep:85:22,Task:60:3,WebFetch:40:4,Glob:18:12,Write:12:5",
+         "approval:80:6,question:65:2,plan:25:1"),
         ("2026-08-13T16:20:00", 900, 6, 190, 0, 0, "-",
          "Bash:95:5,Read:40:9,Edit:15:4"),
         ("2026-08-17T10:00:00", 4100, 33, 1020, 1200, 0, "timestamps",
-         "Bash:540:24,Read:180:40,Edit:90:19,Grep:50:14,Write:25:9,Glob:10:7"),
+         "Bash:540:24,Read:180:40,Edit:90:19,Grep:50:14,Write:25:9,Glob:10:7",
+         "approval:70:5,question:30:1"),
         ("2026-08-19T09:45:00", 2980, 24, 660, 0, 1, "dashboard",
-         "Bash:350:16,Read:120:26,Edit:60:13,WebFetch:30:2,Grep:18:8"),
+         "Bash:350:16,Read:120:26,Edit:60:13,WebFetch:30:2,Grep:18:8",
+         "approval:35:3,plan:40:1"),
     ]
     history.write_text("".join("\t".join(str(f) for f in r) + "\n" for r in rows))
 
@@ -937,7 +947,7 @@ def shot_stats():
     # fixture now exercises add roughly a dozen lines to the report, and
     # render() crops to whatever the screen actually holds -- a screen too
     # short loses the top of the report rather than shrinking to fit.
-    render(raw, ASSETS / "stats.webp", cols=64, rows=34, crlf=True)
+    render(raw, ASSETS / "stats.webp", cols=64, rows=42, crlf=True)
 
 
 # A bash snippet, not a hand-written table: it sources the library the plugin
@@ -1113,8 +1123,10 @@ def shot_session_report():
 
     Planted the way shot_session plants its summary, and the way tests/run.sh's
     "session report" section does: .start/.turns/.wait/.idle, a tool log, and
-    an open turn (the base file, with no .closed beside it). The report is the
-    script's own output; only the numbers behind it are made up. The session
+    an open turn (the base file, with no .closed beside it). The split of turn
+    time needs when each thing happened too: the closed turns, the prompts and
+    when each call ran, laid out so that they agree with those totals. The
+    report is the script's own output; only the numbers behind it are made up. The session
     id is passed as CLAUDE_CODE_SESSION_ID, which is how the report finds the
     session when Claude runs it from inside Claude Code.
     """
@@ -1135,12 +1147,48 @@ def shot_session_report():
     (state_dir / f"{sid}.idle").write_text("2100")
     # The turn in progress: opened 95 seconds ago and not closed yet.
     (state_dir / sid).write_text(str(now - 95))
-    tools = (
-        "Bash 2.000 ok\n" * 19 + "Bash 7.200 fail\n"
-        + "WebFetch 8.100 ok\n"
-        + "Read 0.054 ok\n" * 40
-    )
-    (state_dir / f"{sid}.tools").write_text(tools)
+    # The 13 closed turns, 1612 seconds together, with breaks between them.
+    lengths = [210, 95, 180, 60, 240, 45, 130, 75, 200, 55, 160, 90, 72]
+    starts, at = [], now - 5400
+    for secs in lengths:
+        starts.append(at)
+        at += secs + 2100 // len(lengths)
+    (state_dir / f"{sid}.turnlog").write_text("".join(
+        f"{n}\t{start}\t{start + secs}\t{secs}\t-\t-\t-\t0\tstop\n"
+        for n, (start, secs) in enumerate(zip(starts, lengths), 1)))
+
+    # turn, seconds into it, seconds open, kind, label, outcome, subagent
+    prompts = [
+        (0, 20, 140, "question", "AskUserQuestion", "answered", 0),
+        (2, 30, 95, "plan", "ExitPlanMode", "answered", 0),
+        (4, 40, 120, "approval", "git push", "answered", 0),
+        (6, 20, 40, "approval", "npm install", "answered", 0),
+        (8, 25, 75, "approval", "git push", "answered", 0),
+        (10, 15, 25, "approval", "Edit", "denied", 0),
+        (11, 10, 30, "approval", "npm test", "answered", 1),
+    ]
+    (state_dir / f"{sid}.waits").write_text("".join(
+        f"{(starts[t] + into) * 1000}\t{(starts[t] + into + wait) * 1000}\t{kind}\t{label}\t{outcome}\t{sub}\n"
+        for t, into, wait, kind, label, outcome, sub in prompts))
+
+    # Each call: the tool log's line, and when it ran, one after another
+    # within the turns and outside every prompt.
+    calls = ([("Bash", 24.0, "ok")] * 19 + [("Bash", 7.2, "fail"), ("WebFetch", 8.1, "ok")]
+             + [("Read", 0.054, "ok")] * 40)
+    (state_dir / f"{sid}.tools").write_text("".join(f"{tool} {secs:.3f} {how}\n" for tool, secs, how in calls))
+    spans, turn, into = [], 0, 1.0
+    for _, secs, _ in calls:
+        while True:
+            busy = [a + wait for t, a, wait, *_ in prompts if t == turn and a < into + secs and a + wait > into]
+            if busy:
+                into = busy[0] + 1
+            elif into + secs > lengths[turn]:
+                turn, into = turn + 1, 1.0
+            else:
+                break
+        spans.append(f"{int((starts[turn] + into) * 1000)}\t{int((starts[turn] + into + secs) * 1000)}\n")
+        into += secs + 0.5
+    (state_dir / f"{sid}.spans").write_text("".join(spans))
 
     env = dict(os.environ)
     env["HOME"] = str(work / "home")
@@ -1155,7 +1203,7 @@ def shot_session_report():
     (work / "session-report.raw").write_bytes(raw)
     # The report lists up to five tools on one line; three fit in 90 columns
     # instead of wrapping mid-entry.
-    render(raw, ASSETS / "session-report.webp", cols=90, rows=16, crlf=True)
+    render(raw, ASSETS / "session-report.webp", cols=90, rows=40, crlf=True)
 
 
 def shot_skill():
@@ -1230,7 +1278,12 @@ def shot_pane():
     memory is planted, the way the session shot plants state: it says `sleep`
     usually takes three seconds here, so the seven-second call the session
     really makes is one that ran over its usual time, and the slow-tool
-    threshold is five seconds so a note about it is really sent. The history
+    threshold is five seconds so a note about it is really sent.
+
+    The project's settings ask before `sleep 7`, so the call raises a real
+    permission prompt, which Enter approves some seconds later: that wait is
+    measured like any other. Earlier approvals are planted in the waits file,
+    so the session starts with a note about them. The history
     file is an empty one of this shot's own: the generating machine's real
     sessions and project names have no business in a picture.
 
@@ -1264,19 +1317,25 @@ def shot_pane():
     memory.write_text("".join(f"{now - 300 + i}\tdemo-app\tsleep\t3000\tok\n" for i in range(3)))
     history = work.parent / "history.tsv"
     history.write_text("")
+    waits = work.parent / "waits.tsv"
+    waits.write_text("".join(
+        f"{now - 3600 + i}\tdemo-app\tapproval\t{label}\t{ms}\tanswered\n"
+        for i, (label, ms) in enumerate([("git push", 40000)] * 4 + [("npm install", 12000)] * 3)))
+    facts = work.parent / "facts.json"
 
     link_dir = Path(tempfile.mkdtemp(prefix="ct-", dir="/tmp"))
     plugin = link_dir / "timestamps"
     plugin.symlink_to(ROOT)
 
     cols, rows = 200, 44
-    to_turns = 52.0
+    to_turns = 60.0
     to_settings = to_turns + 7.0
     os.chdir(work)
     try:
         raw, timeline, _ = capture_pty(
-            claude_argv(work, ["--plugin-dir", str(plugin), "--model", "haiku", "--allowedTools", "Bash"],
-                        {"tui": "fullscreen"}),
+            claude_argv(work, ["--plugin-dir", str(plugin), "--model", "haiku",
+                               "--permission-mode", "default", "--allowedTools", "Bash"],
+                        {"tui": "fullscreen", "permissions": {"ask": ["Bash(sleep 7)"]}}),
             keys=[
                 (6.0, "What is the capital of Portugal? One word, no punctuation."), (7.5, "\r"),
                 # Claude Code can offer a dialog of its own after the first
@@ -1285,13 +1344,16 @@ def shot_pane():
                 (14.0, "\x1b"),
                 (16.0, "Run this exact Bash command in the foreground, once, with no other tool "
                        "calls, then reply only 'done': sleep 7"), (17.5, "\r"),
-                (42.0, "/timestamps"), (44.0, "\r"),
+                # Approves the prompt. An Enter on an empty input does nothing.
+                (30.0, "\r"),
+                (50.0, "/timestamps"), (52.0, "\r"),
                 (to_turns, "\x18"), (to_turns + 0.6, "\t"), (to_turns + 2.0, "2"), (to_turns + 3.5, "j"),
                 (to_settings, "7"), (to_settings + 1.5, "j"), (to_settings + 2.5, "j"),
             ],
             cols=cols, rows=rows, settle=6, total=90,
             env={"CLAUDE_TIMESTAMP_CONFIG": str(conf), "CLAUDE_TIMESTAMP_COMMANDS": str(memory),
-                 "CLAUDE_TIMESTAMP_HISTORY": str(history)},
+                 "CLAUDE_TIMESTAMP_HISTORY": str(history), "CLAUDE_TIMESTAMP_WAITS": str(waits),
+                 "CLAUDE_TIMESTAMP_FACTS": str(facts)},
             record=True,
         )
     finally:

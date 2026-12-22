@@ -29,7 +29,7 @@ bash "$CLAUDE_PLUGIN_ROOT/hooks/scripts/setup.sh" --stats
 ```
 
 <p align="center">
-  <img src="../assets/stats.webp" alt="Totals across recorded sessions" width="660">
+  <img src="../assets/stats.webp" alt="Totals across recorded sessions, with how long Claude waited by kind of prompt" width="660">
 </p>
 
 By default, the plugin appends each finished session to
@@ -96,12 +96,16 @@ replies. The lines under `turn time` are the other direction:
 | `everything else` | The rest of the turn time: the model, hooks and auto-mode checks, and whatever is not shown apart |
 | `subagent prompts` | Prompts raised inside subagents, outside the split |
 
+<p align="center">
+  <img src="../assets/session-report.webp" alt="The live report for a session, with turn time split into tools running, waiting on you and everything else" width="660">
+</p>
+
 The kind and command rows are plain sums, so prompts that overlapped can add up
 to more than `waited on you`. Tool time from before you switched `TOOL_TIMING`
 on lands under `everything else`. A line with nothing to show is left out, and
 the breakdown appears once a prompt was recorded or `TOOL_TIMING` is on.
 `--session --json` carries the same figures as `claude_waited`, which is `null`
-with `WAIT_TIMING=off`.
+with `WAIT_TIMING=off` and in Codex.
 
 `--commands` adds an `approvals` table for the project: per command or tool, how
 often it was asked and refused, the typical and longest wait, and when it last
@@ -191,7 +195,3 @@ corrected, so it is not carried over; its file,
 bash "$CLAUDE_PLUGIN_ROOT/hooks/scripts/setup.sh" --commands
 bash "$CLAUDE_PLUGIN_ROOT/hooks/scripts/setup.sh" --commands --project=all
 ```
-
-<p align="center">
-  <img src="../assets/session-report.webp" alt="The live report for the session in progress" width="660">
-</p>
