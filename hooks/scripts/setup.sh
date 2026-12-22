@@ -774,15 +774,61 @@ _ct_report_split() {
   return 0
 }
 
+# A line per kind of prompt the main conversation saw, and under the approvals
+# what they were for, the five with most time.
+#
+# These are plain sums of their own waits, so they can add up to more than
+# "waited on you", which is a union clipped to turns: two prompts open at once
+# count twice here and once there, and a wait outside every turn only here.
+#   $1 the state file   $2 ct_wait_summary's rows
+_ct_print_waits() {
+  local base="$1" summary="$2" labels kind row who asked denied unmeasured total median longest
+  local value note label ms n width=12 shown=0 more=0
+  labels="$(ct_wait_labels "$base")"
+  while IFS=$'\t' read -r label ms n; do
+    [ -n "$label" ] || continue
+    shown=$(( shown + 1 ))
+    if [ "$shown" -le 5 ] && [ "${#label}" -gt "$width" ]; then width=${#label}; fi
+  done <<< "$labels"
+  for kind in question plan approval; do
+    while IFS=$'\t' read -r row who asked denied unmeasured total median longest; do
+      if [ "$row" != "$kind" ] || [ "$who" != "main" ]; then continue; fi
+      value="-"; note=""
+      if [ "$asked" -gt 0 ]; then
+        value="$(ct_format_duration $(( total / 1000 )))"
+        note="$asked asked"
+      fi
+      [ "$denied" -eq 0 ] || note="$note, $denied denied"
+      [ "$unmeasured" -eq 0 ] || note="${note:+$note, }$unmeasured not measured"
+      if [ "$asked" -gt 0 ]; then
+        [ "$kind" != "approval" ] || note="$note, typical $(ct_format_duration $(( median / 1000 )))"
+        note="$note, longest $(ct_format_duration $(( longest / 1000 )))"
+      fi
+      printf '      %-*s %-6s %s\n' "$(( width + 2 ))" "${kind}s" "$value" "$note"
+      [ "$kind" = "approval" ] || continue
+      shown=0
+      while IFS=$'\t' read -r label ms n; do
+        [ -n "$label" ] || continue
+        shown=$(( shown + 1 ))
+        if [ "$shown" -gt 5 ]; then more=$(( more + 1 )); continue; fi
+        note="$n times"
+        [ "$n" -ne 1 ] || note="1 time"
+        printf '        %-*s %-6s %s\n' "$width" "$label" "$(ct_format_duration $(( ms / 1000 )))" "$note"
+      done <<< "$labels"
+      [ "$more" -eq 0 ] || printf '        +%s more\n' "$more"
+    done <<< "$summary"
+  done
+  return 0
+}
+
 # Where the turn time went, for --session. Nothing at all when no prompt was
 # recorded and tool timing is off: turn time alone says nothing "you waited"
 # does not. A line without data is left out.
 #   $1 the state file   $2 now   $3 tool timing   $4 wait timing
 _ct_print_split() {
   local base="$1" now="$2" timing="$3" waiting="$4"
-  local summary="" labels="" kind who asked denied unmeasured total median longest
+  local summary="" kind who asked denied unmeasured total median longest
   local main=0 main_asked=0 sub="" sub_ms=0 sub_unmeasured=0 value note rest
-  local row label ms n width=12 shown=0 more=0
   [ "$waiting" != "on" ] || summary="$(ct_wait_summary "$base")"
   [ "$timing" = "on" ] || [ -n "$summary" ] || return 0
   _ct_report_split "$base" "$now" "$timing" "$waiting"
@@ -809,40 +855,7 @@ _ct_print_split() {
     value="-"
     [ "$main_asked" -eq 0 ] || value="$(ct_format_duration "$_CT_SPLIT_WAIT")"
     printf '    %-15s %s\n' "waited on you" "$value"
-    labels="$(ct_wait_labels "$base")"
-    while IFS=$'\t' read -r label ms n; do
-      [ -n "$label" ] || continue
-      shown=$(( shown + 1 ))
-      if [ "$shown" -le 5 ] && [ "${#label}" -gt "$width" ]; then width=${#label}; fi
-    done <<< "$labels"
-    for kind in question plan approval; do
-      while IFS=$'\t' read -r row who asked denied unmeasured total median longest; do
-        if [ "$row" != "$kind" ] || [ "$who" != "main" ]; then continue; fi
-        value="-"; note=""
-        if [ "$asked" -gt 0 ]; then
-          value="$(ct_format_duration $(( total / 1000 )))"
-          note="$asked asked"
-        fi
-        [ "$denied" -eq 0 ] || note="$note, $denied denied"
-        [ "$unmeasured" -eq 0 ] || note="${note:+$note, }$unmeasured not measured"
-        if [ "$asked" -gt 0 ]; then
-          [ "$kind" != "approval" ] || note="$note, typical $(ct_format_duration $(( median / 1000 )))"
-          note="$note, longest $(ct_format_duration $(( longest / 1000 )))"
-        fi
-        printf '      %-*s %-6s %s\n' "$(( width + 2 ))" "${kind}s" "$value" "$note"
-        [ "$kind" = "approval" ] || continue
-        shown=0
-        while IFS=$'\t' read -r label ms n; do
-          [ -n "$label" ] || continue
-          shown=$(( shown + 1 ))
-          if [ "$shown" -gt 5 ]; then more=$(( more + 1 )); continue; fi
-          note="$n times"
-          [ "$n" -ne 1 ] || note="1 time"
-          printf '        %-*s %-6s %s\n' "$width" "$label" "$(ct_format_duration $(( ms / 1000 )))" "$note"
-        done <<< "$labels"
-        [ "$more" -eq 0 ] || printf '        +%s more\n' "$more"
-      done <<< "$summary"
-    done
+    _ct_print_waits "$base" "$summary"
   fi
 
   rest="model, hooks, auto-mode checks"

@@ -4314,6 +4314,9 @@ out="$(bash "$SCRIPTS/setup.sh" --doctor)"
 contains "doctor reports jq"           "jq" "$out"
 contains "doctor reports the platform" "uname" "$out"
 contains "doctor renders a preview"    "Preview" "$out"
+contains "doctor reports the wait timing"   "  wait timing     on" "$out"
+contains "doctor reports the approval note" "  approval note   on" "$out"
+contains "doctor reports the long wait note" "  long wait note  after 900s" "$out"
 contains "doctor reports no problems on a healthy setup" "No problems found" "$out"
 asserts "doctor exits zero when healthy" bash "$SCRIPTS/setup.sh" --doctor
 
@@ -7951,6 +7954,14 @@ if command -v jq >/dev/null 2>&1; then
   sb_span 10 40; sb_wait 35 50
   is "split: a wait over a running call counts as waiting" "100 25 15 60" "$(sb_split)"
 
+  # Two prompts open at once are one stretch of waiting, however they overlap.
+  sb_new 100
+  sb_span 10 80; sb_wait 20 40; sb_wait 30 50
+  is "split: overlapping waits count once" "100 40 30 30" "$(sb_split)"
+  sb_new 100
+  sb_span 10 80; sb_wait 20 60; sb_wait 30 40
+  is "split: a wait inside a wait adds nothing" "100 30 40 30" "$(sb_split)"
+
   sb_new 100
   sb_span 10 40; sb_wait 200 260; sb_span 300 400; sb_wait -50 -10
   is "split: what falls outside every turn adds nothing" "100 30 0 70" "$(sb_split)"
@@ -8236,6 +8247,8 @@ if command -v jq >/dev/null 2>&1; then
   is "pane report: a session recorded without a project has none" "null" "$(pn_q '.history[0].project')"
   is "pane report: the settings the pane draws by" "60 on on on" \
     "$(pn_q '.settings | "\(.slow_tool_after) \(.command_memory) \(.raise_limit) \(.check_note)"')"
+  is "pane report: the wait settings" "on on 900" \
+    "$(pn_q '.settings | "\(.wait_timing) \(.approval_note) \(.long_wait_after)"')"
   is "pane report: the time it was made" "number" "$(pn_q '.now | type')"
   # bash tests/run.sh is a check by its name, so the slow call above is one.
   is "pane report: the checks of the session" "bash tests/run.sh ok" "$(pn_q '.session.checks[] | "\(.key) \(.outcome)"')"
