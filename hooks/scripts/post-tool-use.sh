@@ -24,6 +24,9 @@
 # against INJECT_CONTEXT and ENABLED, so this hook reads a number per note
 # rather than loading configuration for them.
 #
+# And it closes a wait: a call that needed an answer from the person arrives
+# here once it is done, and lib/waits.sh records how long the prompt was open.
+#
 # Never alters tool output: it writes its own state, may add context, and exits 0.
 #
 # Invoked as `bash <this script>` (see hooks.json), so it does not depend on
@@ -33,16 +36,29 @@ set -euo pipefail
 CT_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib"
 source "$CT_LIB/config.sh"
 source "$CT_LIB/state.sh"
+source "$CT_LIB/waits.sh"
 
 # Decide with a glob, before anything forks. The gate itself lives in
 # lib/state.sh, next to the flags it reads and where it can be tested: this
 # hook's output is identical whether the answer is yes or no, so the only thing
 # an end-to-end test could observe is the cost the gate exists to avoid.
-ct_timing_wanted || exit 0
+#
+# An open prompt, in any session, is work too, whatever the settings: the call
+# that ends it arrives here.
+asking=false
+if ct_ask_any; then asking=true; fi
+[ "$asking" = true ] || ct_timing_wanted || exit 0
 
 # No jq: nothing can be read out of the payload, including the session id this
 # hook needs to find its own state.
 command -v jq >/dev/null 2>&1 || exit 0
+
+# When this call arrived, for the wait it may end. Taken before jq runs, and
+# only with a prompt open: older bash forks for it.
+if [ "$asking" = true ]; then
+  ct_epoch_ms_var
+  arrived_ms="$_CT_NOW_MS"
+fi
 
 # agent_id is non-empty only inside a subagent, the same test stop.sh and
 # message-display.sh apply. jq reads the payload from stdin itself: holding it
@@ -58,8 +74,12 @@ command -v jq >/dev/null 2>&1 || exit 0
 # timeout reports that it fired. Where the limit is not one this hook can
 # name, the call's own duration is it. All of it needs duration_ms, which
 # Codex does not send: there a stopped call stays a failed one.
-IFS=$'\x1f' read -r session_id tool_name event ms tool_use_id agent_id outcome cmd_key background stop_ms publish cwd <<< "$(jq -r \
-  "$CT_JQ_CMDKEY"'
+#
+# ask_basis is what a prompt for this call is recognised by. It can be a whole
+# file's content, so it is only made while a prompt is open. It is one line,
+# and comes before cwd, which need not be.
+IFS=$'\x1f' read -r session_id tool_name event ms tool_use_id agent_id outcome cmd_key background stop_ms publish ask_basis cwd <<< "$(jq -r --argjson asking "$asking" \
+  "$CT_JQ_CMDKEY$CT_JQ_ASK"'
   (.tool_input | if type == "object" then . else {} end) as $ti
   | (if .tool_name == "Bash" then ($ti.command // "" | ct_cmdparse) else {key: "", timeout: false, publish: ""} end) as $c
   | (if .hook_event_name == "PostToolUseFailure" or .error != null or .success == false or .status == "error" or .status == "failed" or (.tool_response | if type == "object" then .error != null else false end) then "fail" else "ok" end) as $o
@@ -73,7 +93,7 @@ IFS=$'\x1f' read -r session_id tool_name event ms tool_use_id agent_id outcome c
   | [(.session_id // "-"), (.tool_name // ""), (.hook_event_name // ""), (.duration_ms // "" | tostring), (.tool_use_id // ""), (.agent_id // ""),
     $o, $c.key, ($ti.run_in_background // false | tostring),
     (if $stop == null then "" else ($stop | floor | tostring) end),
-    $c.publish, (.cwd // "" | if type == "string" then . else "" end)] | join("\u001f")')"
+    $c.publish, (if $asking then ct_ask_basis else "" end), (.cwd // "" | if type == "string" then . else "" end)] | join("\u001f")')"
 
 # The prompt hook resolved the settings against the payload's cwd and left
 # them here, so this hook honours the same project config the marker does
@@ -95,6 +115,7 @@ fi
 
 [ "$ct_enabled" = "on" ] || exit 0
 
+ask_tool="$tool_name"
 case "$tool_name" in ''|*[![:alnum:]_-]*) tool_name="unknown" ;; esac
 
 # The outcome is the third field on the line rather than a counter of its own.
@@ -140,6 +161,24 @@ esac
 # The outcome is parsed above so Codex's single PostToolUse event can still
 # contribute to failure counts. Claude Code's PostToolUseFailure remains
 # covered by the same expression.
+
+# The prompt this call waited behind, if there was one: it closed when the call
+# began, which is its arrival here less what it took. Without a duration that
+# moment is unknown and the wait is counted as unmeasured. The marker alone
+# says that waits were measured when it opened; switched off since, it is left
+# where it is.
+if [ "$asking" = true ] && ct_ask_pending "$session_id"; then
+  ct_read_flag_var "$session_id" "waittiming"
+  if [ "$_CT_FLAG" != "off" ]; then
+    answered_ms=""
+    if [ -n "$ms" ]; then
+      answered_ms=$(( arrived_ms - ms ))
+      [ "$answered_ms" -ge 0 ] || answered_ms=0
+    fi
+    ct_ask_fp_var "$agent_id" "$ask_tool" "$ask_basis"
+    ct_ask_close "$session_id" "$_CT_FP" "$answered_ms" answered || :
+  fi
+fi
 
 # The two log paths are ct_tool_log and ct_turn_tool_log, spelled out from
 # ct_state_file_var so that resolving them forks nothing.

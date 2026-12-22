@@ -117,6 +117,7 @@ fresh() {
   ct_state_ready
   rm -f "$CLAUDE_TIMESTAMP_HISTORY"
   rm -f "$CLAUDE_TIMESTAMP_COMMANDS"
+  rm -f "$CLAUDE_TIMESTAMP_WAITS"
   if [ "$#" -gt 0 ]; then
     printf '%s\n' "$@" > "$CLAUDE_TIMESTAMP_CONFIG"
   else
@@ -154,6 +155,7 @@ mkdir -p "$TMPDIR"
 export CLAUDE_TIMESTAMP_CONFIG="$WORK/config.conf"
 export CLAUDE_TIMESTAMP_HISTORY="$WORK/history.tsv"
 export CLAUDE_TIMESTAMP_COMMANDS="$WORK/commands.tsv"
+export CLAUDE_TIMESTAMP_WAITS="$WORK/waits.tsv"
 export CLAUDE_TIMESTAMP_FACTS="$WORK/facts.json"
 export CLAUDE_TIMESTAMP_DRAWN="$WORK/drawn"
 # Claude Code's own directory: session start reads its installed-plugin list,
@@ -162,6 +164,7 @@ export CLAUDE_CONFIG_DIR="$WORK/claude-home"
 
 source "$SCRIPTS/lib/config.sh"
 source "$SCRIPTS/lib/state.sh"
+source "$SCRIPTS/lib/waits.sh"
 
 echo
 echo "config parsing"
@@ -7467,23 +7470,246 @@ refutes "wait settings: --approval-note=maybe is refused" bash "$SCRIPTS/setup.s
 refutes "wait settings: --long-wait-after=x is refused" bash "$SCRIPTS/setup.sh" --long-wait-after=x
 
 if command -v jq >/dev/null 2>&1; then
-  # What a prompt stages for the hooks: "waits|longwait".
+  # What a prompt stages for the hooks: "waittiming|longwait".
   wt_staged() {
     fresh "$@"
     printf '{"session_id":"wt","cwd":"%s"}' "$WORK" | bash "$SCRIPTS/user-prompt-submit.sh" >/dev/null
-    printf '%s|%s' "$(ct_read_flag wt waits)" "$(ct_read_flag wt longwait)"
+    printf '%s|%s' "$(ct_read_flag wt waittiming)" "$(ct_read_flag wt longwait)"
   }
   is "wait flags: on by default" "on|900" "$(wt_staged)"
   is "wait flags: the threshold as configured" "on|30" "$(wt_staged 'LONG_WAIT_AFTER=30')"
   is "wait flags: INJECT_CONTEXT=false keeps the timing, not the note" "on|0" "$(wt_staged 'INJECT_CONTEXT=false')"
   is "wait flags: WAIT_TIMING=off" "off|0" "$(wt_staged 'WAIT_TIMING=off')"
   is "wait flags: ENABLED=off" "off|0" "$(wt_staged 'ENABLED=off')"
-  # Waits are not measured by the tool hook, so they alone do not wake it.
+  # An open prompt wakes the tool hook by itself, so the setting does not.
   wt_staged 'TOOL_TIMING=off' 'HEARTBEAT_AFTER=0' 'SLOW_TOOL_AFTER=0' 'COMMAND_MEMORY=off' 'CHECK_NOTE=off' >/dev/null
   refutes "wait flags: WAIT_TIMING alone leaves the tool hook asleep" test -e "$(ct_state_file wt).timing-on"
 else
   skip "wait flags" "jq is not installed"
 fi
+fresh
+
+echo
+echo "waits: timing a prompt"
+
+is "wait clock: a decimal comma still parses" "1797970670419" \
+  "$(unset EPOCHREALTIME; EPOCHREALTIME='1797970670,419000'; ct_epoch_ms_var; printf '%s' "$_CT_NOW_MS")"
+is_near "wait clock: without EPOCHREALTIME it is whole seconds" "$(date +%s)000" \
+  "$(unset EPOCHREALTIME; ct_epoch_ms_var; printf '%s' "$_CT_NOW_MS")" 2000
+is "wait path: the default file" "/h/.claude/claude-timestamp-waits.tsv" \
+  "$(unset CLAUDE_TIMESTAMP_WAITS; HOME=/h; ct_waits_path_var; printf '%s' "$_CT_WAITS_PATH")"
+
+if command -v jq >/dev/null 2>&1; then
+  mkdir -p "$WORK/proj-w"
+  aw_out="$WORK/aw.out"
+  # A session with the given settings, as a prompt leaves it.
+  aw_start() {
+    fresh "$@"
+    : > "$aw_out"
+    aw_prompt aw
+  }
+  aw_prompt() {
+    printf '{"session_id":"%s","cwd":"%s"}' "$1" "$WORK/proj-w" | bash "$SCRIPTS/user-prompt-submit.sh" >/dev/null
+  }
+  # The prompt opens. $1 tool, $2 its input as JSON, $3 extra top-level fields.
+  aw_ask() {
+    jq -cn --arg t "$1" --argjson i "$2" --argjson top "${3:-null}" --arg cwd "$WORK/proj-w" \
+      '{session_id: "aw", cwd: $cwd, hook_event_name: "PermissionRequest", tool_name: $t, tool_input: $i} + ($top // {})' \
+      | bash "$SCRIPTS/permission-request.sh" >> "$aw_out"
+  }
+  # The call finishes. $1 tool, $2 input, $3 duration_ms, $4 extra fields.
+  aw_done() {
+    jq -cn --arg t "$1" --argjson i "$2" --argjson ms "$3" --argjson top "${4:-null}" --arg cwd "$WORK/proj-w" \
+      '{session_id: "aw", cwd: $cwd, hook_event_name: "PostToolUse", tool_name: $t, tool_input: $i, duration_ms: $ms} + ($top // {})
+       | if .duration_ms == null then del(.duration_ms) else . end' \
+      | bash "$SCRIPTS/post-tool-use.sh" >/dev/null
+  }
+  # Move the opening of every open marker back by $1 seconds; negative is ahead.
+  aw_back() {
+    local f opened rest
+    for f in "$(ct_state_dir)"/*.ask-*; do
+      [ -e "$f" ] || continue
+      IFS=$'\t' read -r opened rest < "$f"
+      printf '%s\t%s\n' "$(( opened - $1 * 1000 ))" "$rest" > "$f"
+    done
+  }
+  aw_open() {
+    local f n=0
+    for f in "$(ct_state_dir)"/*.ask-*; do [ -e "$f" ] && n=$((n + 1)); done
+    printf '%s' "$n"
+  }
+  # The session list as "kind|label|outcome|subagent", one line a wait.
+  aw_list() { awk -F '\t' 'NF == 6 { print $3 "|" $4 "|" $5 "|" $6 }' "$(ct_state_file aw).waits" 2>/dev/null; }
+  aw_secs() { awk -F '\t' 'NF == 6 { printf "%d", ($2 - $1) / 1000 }' "$(ct_state_file aw).waits" 2>/dev/null; }
+  aw_tsv() { awk -F '\t' 'NF == 6 { print $2 "|" $3 "|" $4 "|" $6 }' "$CLAUDE_TIMESTAMP_WAITS" 2>/dev/null; }
+
+  aw_push='{"command":"git push origin main"}'
+
+  aw_start
+  aw_ask Bash "$aw_push"
+  is "wait: a prompt leaves one marker" "1" "$(aw_open)"
+  aw_back 60
+  aw_done Bash "$aw_push" 4000
+  is "wait: an approved call is listed" "approval|git push origin|answered|0" "$(aw_list)"
+  is_near "wait: the call's own time is not in it" 56 "$(aw_secs)"
+  is "wait: and written to the file" "proj-w|approval|git push origin|answered" "$(aw_tsv)"
+  is_near "wait: the file has it in ms" 56000 "$(cut -f5 "$CLAUDE_TIMESTAMP_WAITS")" 2000
+  is_near "wait: the file has when" "$(date +%s)" "$(cut -f1 "$CLAUDE_TIMESTAMP_WAITS")" 7
+  is "wait: the marker is gone" "0" "$(aw_open)"
+  aw_done Bash "$aw_push" 4000
+  is "wait: a marker is claimed once" "1" "$(aw_list | wc -l | tr -d ' ')"
+  is "wait: the hook prints nothing" "" "$(cat "$aw_out")"
+
+  aw_start
+  aw_ask Bash "$aw_push"
+  aw_back 60
+  aw_done Bash "$aw_push" 4000 '{"hook_event_name":"PostToolUseFailure","error":"Exit code 1"}'
+  is "wait: a failed call counts too" "approval|git push origin|answered|0" "$(aw_list)"
+  is_near "wait: with the same time" 56 "$(aw_secs)"
+
+  aw_start
+  aw_ask AskUserQuestion '{"questions":[{"question":"Zebra or okapi?","options":["Zebra","Okapi"]}]}'
+  aw_back 30
+  aw_done AskUserQuestion '{"questions":[{"question":"Zebra or okapi?","options":["Zebra","Okapi"]}],"answers":{"Zebra or okapi?":"Okapi"}}' 0
+  is "wait: a question matches though its input gained answers" "question|AskUserQuestion|answered|0" "$(aw_list)"
+  is "wait: no question or answer text is kept" "" "$(grep -rilE 'zebra|okapi' "$(ct_state_dir)" "$CLAUDE_TIMESTAMP_WAITS")"
+
+  aw_start
+  aw_ask ExitPlanMode '{"plan":"Paint the wombat"}'
+  aw_back 30
+  aw_done ExitPlanMode '{}' 0
+  is "wait: a plan matches though its input is gone" "plan|ExitPlanMode|answered|0" "$(aw_list)"
+
+  aw_start
+  aw_ask Bash '{"command":"npm test","timeout":120000}'
+  aw_back 30
+  aw_done Bash '{"command":"npm test","timeout":300000}' 1000
+  is "wait: a raised timeout does not break the match" "approval|npm test|answered|0" "$(aw_list)"
+
+  aw_start
+  aw_ask Write '{"file_path":"/x/wombat.txt","content":"a\nb"}'
+  aw_back 30
+  aw_done Write '{"content":"a\nb","file_path":"/x/wombat.txt"}' 5
+  is "wait: key order does not break the match" "approval|Write|answered|0" "$(aw_list)"
+
+  aw_start
+  aw_chain='{"command":"make wombat && make okapi\necho zebra"}'
+  aw_ask Bash "$aw_chain"
+  is "wait: an open marker holds no command text" "" "$(grep -rlE 'wombat|okapi|zebra' "$(ct_state_dir)")"
+  aw_back 30
+  aw_done Bash "$aw_chain" 1000
+  is "wait: a chain has no key" "approval|Bash (other)|answered|0" "$(aw_list)"
+  is "wait: no command text is kept" "" "$(grep -rlE 'wombat|okapi|zebra' "$(ct_state_dir)" "$CLAUDE_TIMESTAMP_WAITS")"
+
+  aw_start
+  aw_ask Bash "$aw_push"
+  aw_back 5
+  aw_done Bash "$aw_push" 60000
+  is "wait: under a second is no wait" "0||" "$(aw_open)|$(aw_list)|$(aw_tsv)"
+
+  aw_start
+  aw_ask Bash "$aw_push"
+  aw_back 60
+  aw_done Bash "$aw_push" null
+  is "wait: without duration_ms it is counted, not guessed" "approval|git push origin|unmeasured|0" "$(aw_list)"
+  is "wait: unmeasured has no end" "-" "$(cut -f2 "$(ct_state_file aw).waits")"
+  is "wait: unmeasured has no ms" "-|unmeasured" "$(cut -f5,6 "$CLAUDE_TIMESTAMP_WAITS" | tr '\t' '|')"
+
+  aw_start
+  aw_ask Bash "$aw_push"
+  aw_back 60
+  aw_done Bash '{"command":"git status"}' 100
+  is "wait: another call does not claim a refused one" "1||" "$(aw_open)|$(aw_list)|$(aw_tsv)"
+
+  aw_start
+  aw_ask Bash "$aw_push"
+  aw_back 600
+  aw_ask Bash "$aw_push"
+  is "wait: asked again, the first ends unmeasured" "1|approval|git push origin|unmeasured|0" "$(aw_open)|$(aw_list)"
+  aw_back 30
+  aw_done Bash "$aw_push" 1000
+  is "wait: and the second is answered" "approval|git push origin|answered|0" "$(aw_list | tail -1)"
+  is_near "wait: with its own time" 29000 "$(tail -1 "$CLAUDE_TIMESTAMP_WAITS" | cut -f5)" 2000
+
+  aw_start
+  aw_prompt aw2
+  aw_ask Bash "$aw_push"
+  aw_ask Bash "$aw_push" '{"session_id":"aw2"}'
+  aw_back 60
+  aw_done Bash "$aw_push" 1000 '{"session_id":"aw2"}'
+  is "wait: another session's marker is left alone" "1|yes|" \
+    "$(aw_open)|$(ct_ask_pending aw && echo yes)|$(aw_list)"
+  is "wait: that session has its own" "1" "$(wc -l < "$(ct_state_file aw2).waits" | tr -d ' ')"
+
+  aw_start
+  aw_ask Bash "$aw_push"
+  aw_back -600
+  aw_done Bash "$aw_push" 1000
+  is "wait: a clock set back gives no negative wait" "0||" "$(aw_open)|$(aw_list)|$(aw_tsv)"
+
+  aw_start
+  aw_ask Bash "$aw_push" '{"agent_id":"a1"}'
+  aw_back 60
+  aw_done Bash "$aw_push" 1000
+  is "wait: a subagent's marker is not the main conversation's" "1|" "$(aw_open)|$(aw_list)"
+  aw_done Bash "$aw_push" 1000 '{"agent_id":"a1"}'
+  is "wait: the subagent claims it" "0|approval|git push origin|answered|1" "$(aw_open)|$(aw_list)"
+
+  for aw_off in WAIT_TIMING=off ENABLED=off; do
+    aw_start "$aw_off"
+    aw_ask Bash "$aw_push"
+    is "wait: $aw_off leaves no marker and no output" "0|" "$(aw_open)|$(cat "$aw_out")"
+    # No prompt staged an answer yet, so the hook reads the config itself.
+    fresh "$aw_off"
+    aw_ask Bash "$aw_push"
+    is "wait: $aw_off holds before the first prompt" "0" "$(aw_open)"
+  done
+  fresh
+  aw_ask Bash "$aw_push"
+  is "wait: on by default before the first prompt" "1" "$(aw_open)"
+  aw_back 60
+  aw_done Bash "$aw_push" 1000
+  is "wait: without a project only the session list has it" "approval|git push origin|answered|0|" "$(aw_list)|$(aw_tsv)"
+
+  aw_start
+  aw_ask Bash "$aw_push"
+  aw_back 60
+  ct_stage_flag aw waittiming off
+  aw_done Bash "$aw_push" 1000
+  is "wait: switched off meanwhile, the marker stays" "1|" "$(aw_open)|$(aw_list)"
+
+  # A jq that only leaves a trace shows whether a call got past the gate.
+  mkdir -p "$WORK/aw-bin"
+  printf '#!/bin/sh\n: > "%s/aw-jq"\nexit 1\n' "$WORK" > "$WORK/aw-bin/jq"
+  chmod +x "$WORK/aw-bin/jq"
+  aw_woke() {
+    rm -f "$WORK/aw-jq"
+    printf '{"session_id":"aw"}' | PATH="$WORK/aw-bin:$PATH" bash "$SCRIPTS/post-tool-use.sh" >/dev/null 2>&1
+    if [ -e "$WORK/aw-jq" ]; then printf 'awake'; else printf 'asleep'; fi
+  }
+  aw_quiet=(TOOL_TIMING=off HEARTBEAT_AFTER=0 SLOW_TOOL_AFTER=0 COMMAND_MEMORY=off CHECK_NOTE=off)
+  aw_start "${aw_quiet[@]}"
+  is "wait gate: no marker, no jq" "asleep" "$(aw_woke)"
+  aw_ask Bash "$aw_push"
+  is "wait gate: a fresh marker wakes the hook" "awake" "$(aw_woke)"
+  touch -t 202001010000 "$(ct_state_dir)"/*.ask-*
+  is "wait gate: one older than three days does not" "asleep" "$(aw_woke)"
+
+  aw_start "${aw_quiet[@]}"
+  aw_ask Bash "$aw_push"
+  aw_back 60
+  aw_done Bash "$aw_push" 4000
+  is "wait: measured with every per-call setting off" "approval|git push origin|answered|0" "$(aw_list)"
+  is "wait: and nothing else is recorded" "" \
+    "$(cat "$(ct_state_file aw).tools" "$(ct_state_file aw).turntools" "$CLAUDE_TIMESTAMP_COMMANDS" 2>/dev/null)"
+
+  is "wait hook: bound to every tool, five seconds" "1 null 5 permission-request.sh" \
+    "$(jq -r '.hooks.PermissionRequest | "\(length) \(.[0].matcher) \(.[0].hooks[0].timeout) \(.[0].hooks[0].command | split("/") | last | rtrimstr("\""))"' "$ROOT/hooks/hooks.json")"
+else
+  skip "wait timing" "jq is not installed"
+fi
+is "wait hook: without jq it does nothing" "|0" \
+  "$(printf '{"session_id":"x"}' | PATH=/nonexistent "$BASH" "$SCRIPTS/permission-request.sh" 2>/dev/null; printf '|%s' "$?")"
 fresh
 
 echo

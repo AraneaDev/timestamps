@@ -856,6 +856,13 @@ ct_commands_path() {
   printf '%s' "$_CT_COMMANDS_PATH"
 }
 
+# Where waits for the person are kept across sessions: one line per approval,
+# question or plan, with the project's directory name, a tool name or command
+# key, and how long it waited. Never what was asked or answered.
+ct_waits_path_var() {
+  _CT_WAITS_PATH="${CLAUDE_TIMESTAMP_WAITS:-${HOME}/.claude/claude-timestamp-waits.tsv}"
+}
+
 # A working directory reduced to a bare project name, for the history's
 # optional project column.
 #
