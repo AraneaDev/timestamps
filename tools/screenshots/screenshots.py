@@ -597,6 +597,30 @@ def save_timed_animation(frames, out, elapsed):
 # work directories are nothing, so only this checkout, via --plugin-dir, loads.
 ISOLATED = ["--setting-sources", "project,local"]
 
+# Leaving the account's own settings out leaves its cleanupPeriodDays out too.
+# Claude Code then applies its default and deletes older transcripts under
+# ~/.claude/projects, those of every project, not only the shot's. So every
+# session started here says to keep them, and none starts unless the shot
+# project's own settings file says so.
+KEEP_TRANSCRIPTS_DAYS = 3650
+
+
+def claude_argv(project, args, settings=None):
+    """The command line of a shot's Claude session, run from `project`.
+
+    `settings` and cleanupPeriodDays are merged into the project's
+    .claude/settings.json, keeping what is already there, and passed with
+    --settings as well, which applies before the folder is trusted.
+    """
+    path = Path(project) / ".claude" / "settings.json"
+    wanted = dict(settings or {}, cleanupPeriodDays=KEEP_TRANSCRIPTS_DAYS)
+    current = json.loads(path.read_text()) if path.exists() else {}
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({**current, **wanted}, indent=2) + "\n")
+    if json.loads(path.read_text()).get("cleanupPeriodDays") != KEEP_TRANSCRIPTS_DAYS:
+        raise SystemExit(f"{path} does not keep old transcripts; not starting claude.")
+    return ["claude", *ISOLATED, "--settings", json.dumps(wanted), *args]
+
 DEMO_CONFIG = """\
 TZ=Europe/Amsterdam
 DISPLAY_FORMAT=24h
@@ -674,10 +698,10 @@ echo "$c"
             # The default permission mode, whatever the account's own is: auto
             # mode can open with a dialog of its own, which swallowed every
             # prompt after the first. Bash is allowed, so nothing asks.
-            ["claude", "--plugin-dir", str(plugin), *ISOLATED,
-             "--permission-mode", "default", "--allowedTools", "Bash",
-             # Spinner tips can name what is left on the account's plan.
-             "--settings", '{"spinnerTipsEnabled": false}'],
+            # Spinner tips can name what is left on the account's plan.
+            claude_argv(work, ["--plugin-dir", str(plugin),
+                               "--permission-mode", "default", "--allowedTools", "Bash"],
+                        {"spinnerTipsEnabled": False}),
             keys=[
                 (2.0, "What is the capital of Portugal? One word."), (3.0, "\r"),
                 (9.0, "Name three Portuguese cities, nothing else."), (10.5, "\r"),
@@ -770,7 +794,7 @@ def shot_picker():
     plugin.symlink_to(ROOT)
     try:
         raw = capture_pty(
-            ["claude", "--plugin-dir", str(plugin), *ISOLATED],
+            claude_argv(work, ["--plugin-dir", str(plugin)]),
             keys=[(6.0, "/timestamps:configure"), (7.5, "\r")],
             cols=cols, rows=rows, settle=12, total=100,
         )
@@ -1170,8 +1194,8 @@ def shot_skill():
     os.chdir(work)
     try:
         raw = capture_pty(
-            ["claude", "--plugin-dir", str(plugin), "--model", "sonnet", *ISOLATED,
-             "--allowedTools", "Bash", "Skill"],
+            claude_argv(work, ["--plugin-dir", str(plugin), "--model", "sonnet",
+                               "--allowedTools", "Bash", "Skill"]),
             keys=[
                 (6.0, "What is the capital of Portugal? One word, no punctuation."), (7.5, "\r"),
                 (16.0, "How long has this session been running, and how much of that "
@@ -1251,8 +1275,8 @@ def shot_pane():
     os.chdir(work)
     try:
         raw, timeline, _ = capture_pty(
-            ["claude", "--plugin-dir", str(plugin), "--model", "haiku", *ISOLATED,
-             "--settings", '{"tui": "fullscreen"}', "--allowedTools", "Bash"],
+            claude_argv(work, ["--plugin-dir", str(plugin), "--model", "haiku", "--allowedTools", "Bash"],
+                        {"tui": "fullscreen"}),
             keys=[
                 (6.0, "What is the capital of Portugal? One word, no punctuation."), (7.5, "\r"),
                 # Claude Code can offer a dialog of its own after the first
