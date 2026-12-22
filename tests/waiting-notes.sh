@@ -169,3 +169,29 @@ is "tool hook: LONG_WAIT_AFTER=0 never does" "" "$(an_wait Bash "$an_push" 4320)
 an_config SLOW_TOOL_AFTER=60
 is "tool hook: one answer with the slow call" \
   "That Bash call took 2m00s. That git push origin waited 1h12m for approval." "$(an_wait Bash "$an_push" 4440 120000)"
+
+# "No" with a typed explanation gives no Interrupt: Claude goes on in the same
+# turn, so the next Stop is the first to say anything about the prompt.
+an_push='{"command":"git push origin main"}'
+aw_start
+printf '%s' "$(( $(cat "$(ct_state_file aw)") - 90 ))" > "$(ct_state_file aw)"
+aw_ask Bash "$an_push"
+aw_back 60
+aw_done Bash '{"command":"npm test"}' 1000
+is "wait refused with words: the next call leaves the turn open" "1||" "$(aw_open)|$(aw_turns)|$(aw_list)"
+aw_event Stop
+is "wait refused with words: Stop closes the turn" "stop " "$(aw_turns)"
+is_near "wait refused with words: with its whole length" 90 "$(cut -f4 "$(ct_state_file aw).turnlog")"
+is "wait refused with words: the prompt is unmeasured" "0|approval|git push origin|unmeasured|0" \
+  "$(aw_open)|$(aw_list)"
+
+# Codex raises no prompt event, so nothing is measured there and a report says
+# so, rather than showing zeros. $1 the client the prompt hook runs for.
+cx_waited() {
+  fresh
+  printf '{"session_id":"cx","cwd":"%s"}' "$WORK/proj-w" \
+    | CT_CLIENT="$1" bash "$SCRIPTS/user-prompt-submit.sh" >/dev/null
+  CLAUDE_CODE_SESSION_ID=cx bash "$SCRIPTS/setup.sh" --session --json | jq -r '.claude_waited | type'
+}
+is "codex: a session report has no waits, not zeros" "null" "$(cx_waited codex)"
+is "codex: Claude Code still has them" "object" "$(cx_waited "")"
