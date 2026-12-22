@@ -58,24 +58,19 @@ export type PaneSetting = {
   isPinned: boolean
 }
 
-/** One kind of prompt in the main conversation; typical and longest are null when none was measured. */
-export type PaneWaitKind = { asked: number; denied: number; unmeasured: number; secs: number; typicalSecs: number | null; longestSecs: number | null }
+/** One kind of prompt in the main conversation. */
+export type PaneWaitKind = { asked: number; denied: number; unmeasured: number; secs: number }
 
 /**
- * How long Claude waited on the person in this session. `waitedSecs` counts
- * two prompts open at once one time, inside turns only; the kinds and labels
- * are plain sums, so they can come to more.
+ * How long Claude waited on the person in this session, as far as the pane
+ * draws it. `waitedSecs` counts two prompts open at once one time, inside
+ * turns only; the kinds and labels are plain sums, so they can come to more.
  */
 export type PaneWaited = {
-  turnSecs: number
-  /** null with tool timing off */
-  toolsSecs: number | null
   waitedSecs: number
-  restSecs: number
   kinds: { question: PaneWaitKind; plan: PaneWaitKind; approval: PaneWaitKind }
   /** what the approvals were for, most time first */
   labels: { label: string; secs: number; asked: number }[]
-  subagents: { asked: number; unmeasured: number; secs: number }
 }
 
 /** One label of this project's approvals across sessions. */

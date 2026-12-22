@@ -137,7 +137,7 @@ function keysRow(view: PaneView, open: Target | undefined, columns: number, abov
 
 // -------------------------------------------------------------- overview --
 
-type Tile = { figure: string; label: string; color: string }
+type Tile = { figure: string; label: string; color?: string }
 
 /** The headline figures in one frame, as many as fit, each as wide as the next. */
 function tiles(all: Tile[], columns: number): Row[] {
@@ -249,6 +249,20 @@ function checksSummary(checks: readonly PaneCheck[]): string {
   return parts.join(' · ')
 }
 
+// Where every prompt went unmeasured the time is not known, which is not the
+// same as none: a dash, as --session has it.
+const isUntimed = (waited: PaneWaited): boolean => {
+  const kinds = Object.values(waited.kinds)
+  return kinds.every(k => k.asked === 0) && kinds.some(k => k.unmeasured > 0)
+}
+
+const waitedFigure = (waited: PaneWaited): string => (isUntimed(waited) ? '-' : fmt(waited.waitedSecs))
+
+function waitedTile(waited: PaneWaited): Tile {
+  const color = isUntimed(waited) ? undefined : waited.waitedSecs > 0 ? TITLE : OK
+  return { figure: waitedFigure(waited), label: 'Claude waited', color }
+}
+
 /**
  * What Claude waited on the person for: a row per kind that was asked, and
  * under the approvals what they were for. Empty when nothing was. No bars:
@@ -281,7 +295,7 @@ function waiting(waited: PaneWaited, w: number): Row[] {
       ),
     }))
   }
-  const rows: Row[] = [rule('waiting', '‖', 'Waiting on you', `${fmt(waited.waitedSecs)} Claude waited`, w), blank('gap-waiting')]
+  const rows: Row[] = [rule('waiting', '‖', 'Waiting on you', `${waitedFigure(waited)} Claude waited`, w), blank('gap-waiting')]
   for (const k of kinds) {
     const notes: string[] = []
     if (k.asked > 0) notes.push(`${k.asked} asked`)
@@ -328,7 +342,7 @@ function overview(data: PaneData, view: PaneView, w: number, clock: Clock, isCom
         // The other direction from 'you waited': the person kept Claude waiting.
         // Last, so it is the first to go when room is short and pushes no other
         // figure out: the rule of 'Waiting on you' repeats it.
-        ...(data.claudeWaited === null ? [] : [{ figure: fmt(data.claudeWaited.waitedSecs), label: 'Claude waited', color: data.claudeWaited.waitedSecs > 0 ? TITLE : OK }]),
+        ...(data.claudeWaited === null ? [] : [waitedTile(data.claudeWaited)]),
       ],
     ),
     blank('gap-tiles'),
@@ -342,6 +356,7 @@ function overview(data: PaneData, view: PaneView, w: number, clock: Clock, isCom
     body.rows.push(...legend('went-legend', parts, working * 1000, w - 1).map(r => ({ key: r.key, segments: [{ text: ' ' }, ...r.segments] })))
   }
   body.rows.push(blank('gap-went-end'))
+
   const over = overUsual(data)
   body.rows.push(rule('over', '▲', 'Over their usual', over.length > 0 ? plural(over.length, 'call') : '', w, WARN), blank('gap-over'))
   if (over.length === 0) body.rows.push(dimText('over-none', ' No call ran well over its usual time.'))
@@ -598,7 +613,8 @@ function approvals(data: PaneData, w: number): Row[] {
   const top = data.approvals.slice(0, 10)
   // Room beside the figures for the header's words and for what was denied.
   const nameW = Math.max(9, Math.min(30, w - 36, Math.max(...top.map(a => cells(a.label)))))
-  const note = data.project === null ? '' : `${data.approvals.length} in ${data.project}`
+  // Said as the Commands rule says its order; bash sends them in that order.
+  const note = `${data.approvals.length} · most waiting first`
   const rows: Row[] = [
     blank('gap-approvals-above'),
     rule('approvals', '‖', 'Approvals', note, w),

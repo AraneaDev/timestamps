@@ -42,7 +42,6 @@ is "approval note: the three asked most, a tie by the most recent" \
 is "approval note: no file, nothing" "" "$(ct_approval_note "$WORK/none.tsv" proj-w "$an_now")"
 is "approval note: outside a project, nothing" "" "$(ct_approval_note "$WORK/an.tsv" - "$an_now")"
 
-
 # Figures that are not whole numbers bash can hold are skipped, not printed.
 : > "$WORK/an.tsv"
 an_rows 9 100 proj-w approval "huge median" 99999999999999999999 answered

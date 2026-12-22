@@ -28,29 +28,16 @@ const HOW: Record<string, PaneTurn['how']> = { stop: 'stop', interrupted: 'inter
 // A kind that is not there reads as never asked.
 function waitKind(v: unknown): PaneWaitKind {
   const o = isObject(v) ? v : {}
-  return {
-    asked: num(o.asked) ?? 0,
-    denied: num(o.denied) ?? 0,
-    unmeasured: num(o.unmeasured) ?? 0,
-    secs: num(o.secs) ?? 0,
-    typicalSecs: num(o.typical_secs) ?? null,
-    longestSecs: num(o.longest_secs) ?? null,
-  }
+  return { asked: num(o.asked) ?? 0, denied: num(o.denied) ?? 0, unmeasured: num(o.unmeasured) ?? 0, secs: num(o.secs) ?? 0 }
 }
 
-/** The session's waits, or null where the figures every view of them needs are missing. */
+/** The session's waits, or null without the two things drawn from them: the time waited and the kinds. */
 function claudeWaited(v: unknown): PaneWaited | null {
   if (!isObject(v) || !isObject(v.kinds)) return null
-  const turnSecs = num(v.turn_secs)
   const waitedSecs = num(v.waited_secs)
-  const restSecs = num(v.rest_secs)
-  if (turnSecs === undefined || waitedSecs === undefined || restSecs === undefined) return null
-  const subagents = isObject(v.subagents) ? v.subagents : {}
+  if (waitedSecs === undefined) return null
   return {
-    turnSecs,
-    toolsSecs: num(v.tools_secs) ?? null,
     waitedSecs,
-    restSecs,
     kinds: { question: waitKind(v.kinds.question), plan: waitKind(v.kinds.plan), approval: waitKind(v.kinds.approval) },
     labels: each(v.labels, o => {
       const label = text(o.label)
@@ -58,7 +45,6 @@ function claudeWaited(v: unknown): PaneWaited | null {
       const asked = num(o.asked)
       return label === undefined || secs === undefined || asked === undefined ? undefined : { label, secs, asked }
     }),
-    subagents: { asked: num(subagents.asked) ?? 0, unmeasured: num(subagents.unmeasured) ?? 0, secs: num(subagents.secs) ?? 0 },
   }
 }
 

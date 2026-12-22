@@ -414,6 +414,16 @@ test('overview: nothing asked is a zero tile and no block', () => {
   expect(lines(layout).some(l => l.includes('Waiting on you'))).toBe(false)
 })
 
+test('overview: prompts that could not be measured are a dash, not zero', () => {
+  const none = { asked: 0, denied: 0, unmeasured: 0, secs: 0 }
+  const unmeasured = withWaited({ ...REPORT.session.claude_waited, waited_secs: 0, kinds: { question: none, plan: none, approval: { ...none, unmeasured: 2 } }, labels: [] })
+  const layout = paneLayout(unmeasured, at('overview'), 100, 60, clock)
+  const figures = layout.rows.find(r => r.key === 'tiles-figures')?.segments ?? []
+  const figure = figures[figures.length - 2]
+  expect([figure?.text.trim(), figure?.color]).toEqual(['-', undefined])
+  expect(said(rowOf(lines(layout), 'Waiting on you'))).toBe(' ─ ‖ Waiting on you ─ - Claude waited ─')
+})
+
 test('overview: waits not measured leave no tile and no block', () => {
   const drawn = lines(paneLayout(withWaited(null), at('overview'), 100, 60, clock))
   expect(drawn[7]?.replace(/ +/g, ' ')).toBe(' │ session │ turns │ you waited │ away │ slow calls │ stopped │ failed │')
@@ -422,7 +432,7 @@ test('overview: waits not measured leave no tile and no block', () => {
 
 test('commands: what was asked for approval, under the commands', () => {
   const drawn = draw(at('commands'), 90)
-  expect(said(rowOf(drawn, '── ‖ Approvals'))).toBe(' ─ ‖ Approvals ─ 4 in app ─')
+  expect(said(rowOf(drawn, '── ‖ Approvals'))).toBe(' ─ ‖ Approvals ─ 4 · most waiting first ─')
   expect(block(drawn, '── ‖ Approvals')).toEqual([
     ' asked for asked typical longest',
     ' git push 14 38s 12m00s 1 denied',
@@ -430,7 +440,7 @@ test('commands: what was asked for approval, under the commands', () => {
     ' Edit 22 4s 1m01s 2 denied',
     ' docker compose up 3 12s 33s',
   ])
-  expect(paneLayout(data, at('commands'), 90, 60, clock).count >= 4).toBe(true)
+  expect(paneLayout(data, at('commands'), 90, 60, clock).count).toBe(4)
   expect(paneLayout(data, at('commands'), 160, 60, clock).count).toBe(4)
 })
 
