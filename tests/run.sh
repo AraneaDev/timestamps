@@ -3245,6 +3245,13 @@ contains "stats totals the turns"       "turns           21" "$out"
 contains "stats names the longest"      "2026-08-12"         "$out"
 contains "stats reports the range"      "recorded from"      "$out"
 contains "stats counts failures"        "failed tools    1"  "$out"
+contains "stats: your waiting is named as in --session" "
+  you waited      15m00s  (25% of it)
+" "$out"
+printf '2026-08-11T09:00:00\t0\t1\t0\t0\t0\n' > "$CLAUDE_TIMESTAMP_HISTORY"
+contains "stats: the same name when no time passed" "
+  you waited      0s
+" "$(bash "$SCRIPTS/setup.sh" --stats)"
 
 # A damaged history row must be reported, not silently shifted into the
 # wrong columns.
@@ -8307,7 +8314,7 @@ if command -v jq >/dev/null 2>&1; then
   sb_wait 0 10 question AskUserQuestion; sb_wait 50 0 approval make unmeasured
   is "wait digest: a kind without measured waits is left out" "question:10:1" "$(ct_wait_digest "$sb_base")"
 
-  wd_row() { sed 's/^[^\t]*\t//' "$CLAUDE_TIMESTAMP_HISTORY"; }
+  wd_row() { cut -f2- "$CLAUDE_TIMESTAMP_HISTORY"; }
   : > "$CLAUDE_TIMESTAMP_HISTORY"
   ct_history_append 3600 12 900 300 2 "" "" "plan:5:1"
   is "row: a wait digest alone makes nine fields" $'3600\t12\t900\t300\t2\t-\t-\tplan:5:1' "$(wd_row)"
@@ -8343,7 +8350,7 @@ if command -v jq >/dev/null 2>&1; then
   }
   fresh
   wd_hist '' '\tprojA' '\tprojA\tBash:20:2'
-  refutes "stats: rows without waits print nothing new" grep -q 'Claude waited\|asked' <<< "$(wd_stats)"
+  refutes "stats: rows without waits print nothing new" grep -qE 'Claude waited|asked' <<< "$(wd_stats)"
   wd_hist '' '\tprojA' '\tprojA\tBash:20:2' '\tprojA\t-\tapproval:60:3,question:90:1' \
     '\t-\t-\tapproval:30:1,plan:45:1' '\t-\t-\tapproval:1:1\textra'
   out="$(wd_stats)"
@@ -8412,6 +8419,21 @@ git push	4	1	3000	9000	1700086400" "$(ct_wait_stats "$CLAUDE_TIMESTAMP_WAITS" pr
   fresh
   contains "commands: nothing at all says so" "Nothing recorded yet." "$(wd_cmds --project=proj)"
   refutes "commands: and no approvals table" grep -q approvals <<< "$(wd_cmds --project=proj)"
+
+  # The config is written directly: two more calls to fresh here cost the
+  # linter more memory than a small machine has.
+  printf 'TZ=UTC\nCOMMAND_MEMORY=off\n' > "$CLAUDE_TIMESTAMP_CONFIG"
+  wd_wait 1700000000 proj approval make 5000 answered
+  is "commands: the approvals stand apart from the switched-off note" \
+"Timestamps commands in proj
+
+  COMMAND_MEMORY is off; turn it on with /timestamps:configure to start recording.
+
+  approvals
+  command asked denied   typical   longest  last asked
+  make        1      0        5s        5s  2023-11-14" "$(wd_cmds --project=proj)"
+  printf 'TZ=UTC\n' > "$CLAUDE_TIMESTAMP_CONFIG"
+  rm -f "$CLAUDE_TIMESTAMP_WAITS"
 
   # The pane gets the same rows, and reads the wider history.
   mkdir -p "$WORK/proj-p/.git"

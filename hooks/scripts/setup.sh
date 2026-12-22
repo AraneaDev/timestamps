@@ -388,8 +388,9 @@ _ct_stats_waited() {
 # What the recorded sessions add up to.
 #
 # The history holds timings only, so everything here is arithmetic on six
-# numbers per session and its two digests. Durations are formatted in the shell rather than in awk
-# because ct_format_duration already exists and should not be reimplemented.
+# numbers per session and its two digests. Durations are formatted in the shell
+# rather than in awk because ct_format_duration already exists and should not be
+# reimplemented.
 stats() {
   ct_load_config
 
@@ -592,9 +593,9 @@ EOF
   [ "$bad" -gt 0 ] && echo "  $bad unreadable row(s) skipped; the file may have been edited by hand"
   echo "  total time      $(ct_format_duration "$total")"
   if [ "$total" -gt 0 ]; then
-    echo "  waiting         $(ct_format_duration "$waited")  ($(( waited * 100 / total ))% of it)"
+    echo "  you waited      $(ct_format_duration "$waited")  ($(( waited * 100 / total ))% of it)"
   else
-    echo "  waiting         $(ct_format_duration "$waited")"
+    echo "  you waited      $(ct_format_duration "$waited")"
   fi
   [ "$idle" -gt 0 ] && echo "  away            $(ct_format_duration "$idle")"
   echo "  turns           $turns"
@@ -1357,7 +1358,7 @@ commands_report() {
   echo
   if [ "$CT_COMMAND_MEMORY" != "on" ]; then
     echo "  COMMAND_MEMORY is off; turn it on with /timestamps:configure to start recording."
-    [ -n "$rows" ] && echo
+    [ -n "$rows$approvals" ] && echo
   fi
   if [ -z "$rows" ]; then
     if [ -n "$approvals" ]; then
