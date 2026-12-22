@@ -261,8 +261,8 @@ if [ "$CT_INJECT_CONTEXT" != "false" ]; then
       context="${context:+$context }$slow_cmds"
     fi
   fi
-  # Waits are only recorded under Claude Code: Codex has no permission hook
-  # here, and is not told what another client's prompts did.
+  # Waits are only recorded under Claude Code: hooks/codex-hooks.json binds no
+  # permission hook, and Codex is not told what another client's prompts did.
   waits="off"
   if [ "$CT_WAIT_TIMING" = "on" ] && [ "${CT_CLIENT:-}" != codex ]; then
     waits="on"

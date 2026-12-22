@@ -39,6 +39,7 @@ input="$(cat)"
 # decides whether a project has its own settings.
 IFS=$'\x1f' read -r session_id cwd agent_id event reason <<< "$(printf '%s' "$input" \
   | jq -r '[(.session_id // ""), (.cwd // ""), (.agent_id // ""), (.hook_event_name // ""), (.reason // "" | if type == "string" then . else "" end)] | join("\u001f")')"
+reason="${reason%$'\r'}"                      # jq.exe ends its line with one
 
 # Defensive, not a fix for anything reproduced: Stop and SubagentStop come
 # from one dispatcher that hooks.json binds separately by event name, so a
@@ -60,6 +61,14 @@ case "$event" in
   Interrupt)   how="interrupted" ;;
   StopFailure) how="error" ;;
 esac
+# This hook can finish after the next prompt has opened a turn, and that one was
+# not interrupted. The prompt hook has closed the interrupted turn by then. A
+# turn's start is in whole seconds, so an interrupt within its first second is
+# left to the next prompt as well. Codex keeps closing whatever turn is open.
+if [ "$event" = "Interrupt" ] && [ "${CT_CLIENT:-}" != codex ] && ct_state_file_var "$session_id"; then
+  started="$(ct_read_counter "$_CT_STATE_FILE")"
+  [ "$started" -lt "$(( ended_ms / 1000 ))" ] || exit 0
+fi
 # Before the close, which would call the same prompt unmeasured.
 if [ "$event" = "Interrupt" ] && [ "$reason" = "permission_denied" ]; then
   ct_ask_settle "$session_id" main denied "$ended_ms"

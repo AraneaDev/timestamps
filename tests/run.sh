@@ -6667,7 +6667,7 @@ if command -v jq >/dev/null 2>&1; then
   printf '{"session_id":"tlh"}' | bash "$SCRIPTS/user-prompt-submit.sh" >/dev/null
   is "timeline hooks: a turn the next prompt reconciles is interrupted" "interrupted" \
     "$(sed -n 2p "$(ct_state_file tlh).turnlog" | cut -f9)"
-  printf '{"session_id":"tlh","hook_event_name":"Interrupt"}' | bash "$SCRIPTS/stop.sh"
+  printf '{"session_id":"tlh","hook_event_name":"Interrupt"}' | CT_CLIENT=codex bash "$SCRIPTS/stop.sh"
   is "timeline hooks: Codex's Interrupt closes as interrupted" "interrupted" \
     "$(sed -n 3p "$(ct_state_file tlh).turnlog" | cut -f9)"
   printf '{"session_id":"tlh"}' | bash "$SCRIPTS/session-end.sh" >/dev/null
@@ -7511,10 +7511,18 @@ is "wait path: the default file" "/h/.claude/claude-timestamp-waits.tsv" \
 
 if command -v jq >/dev/null 2>&1; then
   mkdir -p "$WORK/proj-w"
-  # A session with the given settings, as a prompt leaves it.
+  # A session with the given settings, its turn opened 90 seconds ago: an
+  # interrupt in a turn's first second is left to the next prompt.
   aw_start() {
     fresh "$@"
     aw_prompt aw
+    aw_older 90
+  }
+  # Move the start of the open turn back by $1 seconds.
+  aw_older() {
+    local f
+    f="$(ct_state_file aw)"
+    [ ! -e "$f" ] || printf '%s' "$(( $(cat "$f") - $1 ))" > "$f"
   }
   aw_prompt() {
     printf '{"session_id":"%s","cwd":"%s"}' "$1" "$WORK/proj-w" | bash "$SCRIPTS/user-prompt-submit.sh" >/dev/null

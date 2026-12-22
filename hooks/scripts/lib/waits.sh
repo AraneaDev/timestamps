@@ -251,6 +251,7 @@ ct_turn_split() {
   read -r turn waited tools <<< "$(
     {
       if [ -r "${base}.turnlog" ]; then
+        # _ct_turn_rows in setup.sh has its own copy of the rule for a whole line.
         awk -F '\t' 'NF == 9 && $2 ~ /^[0-9]+$/ && $3 ~ /^[0-9]+$/ && ($9 == "stop" || $9 == "interrupted" || $9 == "error") {
           printf "t %.0f %.0f\n", $2 * 1000, $3 * 1000 }' "${base}.turnlog"
       fi
@@ -449,7 +450,9 @@ ct_long_wait_note_var() {
 }
 
 # Keep the waits file small: nothing older than 90 days and 5,000 lines at
-# most, newest kept. Anything that is not a whole six-field line is dropped.
+# most, newest kept. Of the unmeasured ones only the newest 1,000 stay: no report
+# reads them from here, and they may not push out the measured. Anything
+# that is not a whole six-field line is dropped.
 #   $1 the file   $2 now (epoch)
 #
 # Moved into place as ct_prune_commands does it, and for the same reasons.
@@ -461,8 +464,12 @@ ct_prune_waits() {
   if awk -F '\t' -v cutoff="$(( now - 7776000 ))" '
       NF == 6 && $1 ~ /^[0-9]+$/ && $5 ~ /^([0-9]+|-)$/ && ($6 == "answered" || $6 == "denied" || $6 == "unmeasured") && $1 + 0 >= cutoff {
         line[++n] = $0
+        bare[n] = $6 == "unmeasured"
       }
-      END { for (i = (n > 5000 ? n - 4999 : 1); i <= n; i++) print line[i] }' "$file" 2>/dev/null > "$tmp"; then
+      END {
+        for (i = n; i >= 1 && kept < 5000; i--) if (!bare[i] || ++seen <= 1000) { keep[i] = 1; kept++ }
+        for (i = 1; i <= n; i++) if (keep[i]) print line[i]
+      }' "$file" 2>/dev/null > "$tmp"; then
     mv "$tmp" "$file" 2>/dev/null || rm -f "$tmp" 2>/dev/null
   else
     rm -f "$tmp" 2>/dev/null

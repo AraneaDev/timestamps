@@ -1020,6 +1020,7 @@ session_report() {
 # The timeline as rows for jq: the turnlog's nine fields plus the start and
 # end in local ISO 8601, and the open turn last. Lines that are not whole are
 # skipped; a torn append must not become a turn.
+# ct_turn_split in lib/waits.sh has its own copy of the rule for a whole line.
 _ct_turn_rows() {
   local base="$1" now="$2" want_iso="${3:-1}" n start end secs tools tsecs slow hb how f whole
   local iso='%Y-%m-%dT%H:%M:%S%z' start_iso="-" end_iso="-"

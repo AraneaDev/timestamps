@@ -174,7 +174,6 @@ is "tool hook: one answer with the slow call" \
 # turn, so the next Stop is the first to say anything about the prompt.
 an_push='{"command":"git push origin main"}'
 aw_start
-printf '%s' "$(( $(cat "$(ct_state_file aw)") - 90 ))" > "$(ct_state_file aw)"
 aw_ask Bash "$an_push"
 aw_back 60
 aw_done Bash '{"command":"npm test"}' 1000
@@ -185,8 +184,56 @@ is_near "wait refused with words: with its whole length" 90 "$(cut -f4 "$(ct_sta
 is "wait refused with words: the prompt is unmeasured" "0|approval|git push origin|unmeasured|0" \
   "$(aw_open)|$(aw_list)"
 
-# Codex raises no prompt event, so nothing is measured there and a report says
-# so, rather than showing zeros. $1 the client the prompt hook runs for.
+# An Interrupt hook can finish after the next prompt has opened a turn, and that
+# turn is not the one that was interrupted. BASH_ENV gives the hook a clock that
+# stands still. $1 the time in ms, $2 the reason
+in_at() {
+  printf 'unset EPOCHREALTIME\nEPOCHREALTIME=%s.%s000\n' "${1%???}" "${1: -3}" > "$WORK/in-clock.sh"
+  BASH_ENV="$WORK/in-clock.sh" aw_event Interrupt "$2"
+}
+aw_start
+aw_prompt aw
+aw_ask Bash "$an_push"
+in_at "$(cat "$(ct_state_file aw)")999" permission_denied
+is "late interrupt: the new turn and its prompt stay open" "interrupted |1|" "$(aw_turns)|$(aw_open)|$(aw_list)"
+aw_older 300
+aw_event Stop
+is "late interrupt: the new turn's Stop closes it" "interrupted stop " "$(aw_turns)"
+is_near "late interrupt: with its whole length" 300 "$(tail -n 1 "$(ct_state_file aw).turnlog" | cut -f4)"
+aw_start
+in_at "$(( $(cat "$(ct_state_file aw)") + 1 ))000" stop
+is "late interrupt: one second into a turn is that turn's own" "interrupted " "$(aw_turns)"
+
+# jq.exe ends its lines with a carriage return, which lands in the last field.
+mkdir -p "$WORK/cr-bin"
+# shellcheck disable=SC2016  # $0 is awk's, in the script being written
+printf '#!/bin/sh\n"%s" "$@" | awk '"'"'{ printf "%%s\\r\\n", $0 }'"'"'\n' "$(command -v jq)" > "$WORK/cr-bin/jq"
+chmod +x "$WORK/cr-bin/jq"
+aw_start
+aw_ask Bash "$an_push"
+aw_back 60
+PATH="$WORK/cr-bin:$PATH" aw_event Interrupt permission_denied
+is "wait refused: a carriage return after the reason changes nothing" "approval|git push origin|denied|0" "$(aw_list)"
+
+# A marker left behind would keep every session's calls reading their payload.
+aw_start
+aw_ask Bash "$an_push"
+aw_back 60
+printf 'ENABLED=off\n' > "$CLAUDE_TIMESTAMP_CONFIG"
+aw_prompt aw
+is "switched off: the next prompt removes the marker, unrecorded" "0||" "$(aw_open)|$(aw_list)|$(aw_tsv)"
+
+# Measured rows 1 to 3 and 4500, the other 4,999 unmeasured.
+awk -v now="$an_now" 'BEGIN { for (i = 1; i <= 5003; i++) {
+  m = i <= 3 || i == 4500
+  printf "%d\tp\tapproval\t%d\t%s\t%s\n", now, i, m ? 1000 : "-", m ? "answered" : "unmeasured" } }' > "$WORK/an.tsv"
+ct_prune_waits "$WORK/an.tsv" "$an_now"
+is "wait prune: the newest 1000 unmeasured, every measured one, in order" "1 2 3 4003 4500 5003 1004 rows" \
+  "$(awk -F '\t' '$4 + 0 <= last { print "disorder" } { last = $4 + 0 }
+    NR <= 4 || $5 != "-" && NR > 4 || $4 == 5003 { printf "%s ", $4 } END { print NR " rows" }' "$WORK/an.tsv")"
+
+# This plugin binds no prompt event in Codex, so nothing is measured there and a
+# report says so, rather than showing zeros. $1 the client the prompt hook runs for.
 cx_waited() {
   fresh
   printf '{"session_id":"cx","cwd":"%s"}' "$WORK/proj-w" \
