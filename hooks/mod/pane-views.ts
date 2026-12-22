@@ -322,11 +322,13 @@ function overview(data: PaneData, view: PaneView, w: number, clock: Clock, isCom
         { figure: String(data.turns.length), label: 'turns', color: TURN_HUE },
         { figure: fmt(data.waiting), label: 'you waited', color: 'merged' },
         { figure: fmt(data.away), label: 'away', color: 'ide' },
-        // The other direction from 'you waited': the person kept Claude waiting.
-        ...(data.claudeWaited === null ? [] : [{ figure: fmt(data.claudeWaited.waitedSecs), label: 'Claude waited', color: data.claudeWaited.waitedSecs > 0 ? TITLE : OK }]),
         { figure: String(data.calls.length), label: 'slow calls', color: ACCENT },
         { figure: String(stopped), label: 'stopped', color: stopped > 0 ? WARN : OK },
         { figure: String(failed), label: 'failed', color: failed > 0 ? BAD : OK },
+        // The other direction from 'you waited': the person kept Claude waiting.
+        // Last, so it is the first to go when room is short and pushes no other
+        // figure out: the rule of 'Waiting on you' repeats it.
+        ...(data.claudeWaited === null ? [] : [{ figure: fmt(data.claudeWaited.waitedSecs), label: 'Claude waited', color: data.claudeWaited.waitedSecs > 0 ? TITLE : OK }]),
       ],
     ),
     blank('gap-tiles'),

@@ -52,8 +52,8 @@ test('the keys are on the last row of the room, and every tab keeps its digit at
 test('overview: the tiles, in one frame', () => {
   const drawn = draw(at('overview'))
   expect(drawn[5]).toBe(` ┌${'─'.repeat(96)}┐`)
-  expect(drawn[6]?.replace(/ +/g, ' ')).toBe(' │ 50m00s │ 3 │ 35m00s │ 10m00s │ 7m11s │ 7 │ 1 │ 1 │')
-  expect(drawn[7]?.replace(/ +/g, ' ')).toBe(' │ session │ turns │ you waited │ away │ Claude waited │ slow calls │ stopped │ failed │')
+  expect(drawn[6]?.replace(/ +/g, ' ')).toBe(' │ 50m00s │ 3 │ 35m00s │ 10m00s │ 7 │ 1 │ 1 │ 7m11s │')
+  expect(drawn[7]?.replace(/ +/g, ' ')).toBe(' │ session │ turns │ you waited │ away │ slow calls │ stopped │ failed │ Claude waited │')
   expect(drawn[8]).toBe(` └${'─'.repeat(96)}┘`)
   expect(drawn[9]).toBe('')
 })
@@ -61,6 +61,12 @@ test('overview: the tiles, in one frame', () => {
 test('overview: tiles that do not fit are dropped from the end, never squeezed', () => {
   const narrow = draw(at('overview'), 44)
   expect(narrow[7]?.replace(/ +/g, ' ')).toBe(' │ session │ turns │ you waited │ away │')
+})
+
+test('overview: the Claude waited tile is the first to go, and pushes no other out', () => {
+  const labels = (columns: number) => draw(at('overview'), columns)[7]?.replace(/ +/g, ' ')
+  expect(labels(80)).toBe(' │ session │ turns │ you waited │ away │ slow calls │ stopped │ failed │')
+  expect(labels(100)).toBe(' │ session │ turns │ you waited │ away │ slow calls │ stopped │ failed │ Claude waited │')
 })
 
 test('overview: where the time went, as a bar the full width and a legend', () => {
@@ -217,7 +223,7 @@ test('compact: a short room gets the title, the tabs, the body and the keys, wit
   expect(drawn.length).toBe(11)
   expect(said(drawn[0] ?? '')).toBe(' timestamps app 50m00s · turn 3 running 3m20s live r: reload')
   expect(drawn[1]).toBe('  Overview    Turns    Commands    Checks    Told Claude    History    Settings    Doctor')
-  expect(drawn[2]).toBe('  50m00s session · 3 turns · 35m00s you waited · 10m00s away · 7m11s Claude waited · 7 slow calls · 1 stopped · 1 failed')
+  expect(drawn[2]).toBe('  50m00s session · 3 turns · 35m00s you waited · 10m00s away · 7 slow calls · 1 stopped · 1 failed · 7m11s Claude waited')
   expect(layout.rows[10]?.key).toBe('keys')
   expect(drawn.slice(2, 10).some(l => l === '')).toBe(false)
   expect(drawn.some(l => l.includes('┌'))).toBe(false)
