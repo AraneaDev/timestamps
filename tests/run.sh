@@ -7730,6 +7730,39 @@ if command -v jq >/dev/null 2>&1; then
   is "wait refused: a later Stop changes nothing" "$aw_closed" \
     "$(cat "$(ct_state_file aw).turnlog" "$(ct_state_file aw).closed" "$(ct_state_file aw).waits")"
 
+  # Only the prompt on screen was refused, the one opened last. Both orders, so
+  # that the order of the marker files cannot decide it.
+  aw_two='{"command":"npm test"}'
+  for aw_last in "git push origin" "npm test"; do
+    aw_start
+    aw_a="$aw_push"; aw_b="$aw_two"; aw_first="npm test"
+    if [ "$aw_last" = "git push origin" ]; then aw_a="$aw_two"; aw_b="$aw_push"; else aw_first="git push origin"; fi
+    aw_ask Bash "$aw_a"
+    aw_back 60
+    aw_ask Bash "$aw_b"
+    aw_back 30
+    aw_ask Bash '{"command":"make"}' '{"agent_id":"a1"}'
+    aw_event Interrupt permission_denied
+    is "wait refused, $aw_last last: it alone is denied, with its own time" "$aw_last|denied|30" \
+      "$(awk -F '\t' '$5 == "denied" { printf "%s|%s|%d", $4, $5, ($2 - $1) / 1000 }' "$(ct_state_file aw).waits")"
+    is "wait refused, $aw_last last: the older one is unmeasured" "$aw_first|unmeasured|-" \
+      "$(awk -F '\t' '$5 != "denied" { printf "%s|%s|%s", $4, $5, $2 }' "$(ct_state_file aw).waits")"
+    is "wait refused, $aw_last last: a newer subagent prompt stays" "1|make" \
+      "$(aw_open)|$(cut -f3 "$(ct_state_file aw)".ask-*)"
+  done
+
+  aw_start
+  aw_ask Bash "$aw_push"
+  aw_ask Bash "$aw_two"
+  aw_back 60
+  for aw_f in "$(ct_state_file aw)".ask-*; do
+    IFS=$'\t' read -r _ aw_rest < "$aw_f"
+    printf '1000000\t%s\n' "$aw_rest" > "$aw_f"
+  done
+  aw_event Interrupt permission_denied
+  is "wait refused: opened at once, exactly one is denied" "denied unmeasured " \
+    "$(cut -f5 "$(ct_state_file aw).waits" | sort | tr '\n' ' ')"
+
   aw_start
   aw_ask Bash "$aw_push"
   aw_event Interrupt permission_denied

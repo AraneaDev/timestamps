@@ -186,14 +186,27 @@ ct_ask_close() {
 # by the same call run later without a prompt. "main" leaves a subagent's
 # prompt alone, which can stay open after the main conversation's turn ended.
 #
+# "denied" is for the newest prompt only, and the others are unmeasured. A
+# refusal answers the prompt on screen, the one opened last; an older marker may
+# be a call already approved and still running, whose time until now is not a
+# wait.
+#
 # Each one goes through ct_ask_close, so a call finishing at the same moment is
 # recorded once. With measuring switched off the marker is only removed.
 ct_ask_settle() {
   local sid="${1:-}" scope="${2:-main}" outcome="${3:-unmeasured}" end_ms="${4:-}"
-  local base f agent
+  local base f opened agent refused="" newest=0
   ct_state_file_var "$sid" || return 0
   base="$_CT_STATE_FILE"
-  [ "$outcome" = "denied" ] || end_ms=""
+  if [ "$outcome" = "denied" ]; then
+    for f in "$base".ask-*; do
+      opened=""; agent=""
+      IFS=$'\t' read -r opened _ _ agent 2>/dev/null < "$f" || :
+      case "$opened" in ''|*[!0-9]*) continue ;; esac
+      [ "$scope" = "all" ] || [ "$agent" = "-" ] || continue
+      if [ "$opened" -gt "$newest" ]; then newest="$opened"; refused="$f"; fi
+    done
+  fi
   for f in "$base".ask-*; do
     [ -e "$f" ] || continue
     if [ "$scope" != "all" ]; then
@@ -205,7 +218,11 @@ ct_ask_settle() {
     if [ "$_CT_FLAG" = "off" ]; then
       rm -f "$f" 2>/dev/null || :
     else
-      ct_ask_close "$sid" "${f##*.ask-}" "$end_ms" "$outcome"
+      if [ "$outcome" = "denied" ] && [ "$f" = "$refused" ]; then
+        ct_ask_close "$sid" "${f##*.ask-}" "$end_ms" denied
+      else
+        ct_ask_close "$sid" "${f##*.ask-}" "" unmeasured
+      fi
     fi
   done
   return 0
