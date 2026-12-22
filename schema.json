@@ -130,7 +130,7 @@
         "true",
         "false"
       ],
-      "describes": "tell Claude the local time each prompt was sent; false also silences the heartbeat, slow tool, slow commands, resumption and time-awareness pointer notes"
+      "describes": "tell Claude the local time each prompt was sent; false also silences the heartbeat, slow tool, slow commands, approval, long wait, resumption and time-awareness pointer notes"
     },
     "HEARTBEAT_AFTER": {
       "default": "900",
@@ -169,6 +169,25 @@
       "validator": "ct_is_onoff",
       "values": ["on", "off"],
       "describes": "tell Claude, after a commit, a push or a pull request, which checks it ran this session failed or have had files change since; INJECT_CONTEXT=false silences it"
+    },
+    "WAIT_TIMING": {
+      "default": "on",
+      "validator": "ct_is_onoff",
+      "values": ["on", "off"],
+      "describes": "measure how long approvals, questions and plans wait for an answer, remember it and report it"
+    },
+    "APPROVAL_NOTE": {
+      "default": "on",
+      "validator": "ct_is_onoff",
+      "values": ["on", "off"],
+      "describes": "at session start, tell Claude which commands often ask for approval in this project; needs WAIT_TIMING, and INJECT_CONTEXT=false silences it"
+    },
+    "LONG_WAIT_AFTER": {
+      "default": "900",
+      "validator": "ct_is_seconds",
+      "type": "seconds",
+      "zero": "disables",
+      "describes": "tell Claude when an answer took this many seconds or more; needs WAIT_TIMING, and INJECT_CONTEXT=false silences it"
     },
     "LIVE": {
       "default": "on",

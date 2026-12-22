@@ -108,8 +108,8 @@ Flags
                               back the free path.
   --inject-context=true|false Tell Claude the time each prompt was sent. false
                               also silences the heartbeat, slow tool, slow
-                              commands, resumption and time-awareness pointer
-                              notes.
+                              commands, approval, long wait, resumption and
+                              time-awareness pointer notes.
   --heartbeat-after=SECONDS   Tell Claude how long a turn has run, every this
                               many seconds (0 disables).
   --slow-tool-after=SECONDS   Tell Claude when one tool call took this long
@@ -124,6 +124,13 @@ Flags
   --check-note=on|off         Tell Claude, after a commit, a push or a pull
                               request, which checks it ran this session
                               failed or have had files change since.
+  --wait-timing=on|off        Measure how long approvals, questions and plans
+                              wait for an answer, remember it and report it.
+  --approval-note=on|off      Tell Claude, when a session starts, which commands
+                              often ask for approval in this project. Needs
+                              --wait-timing.
+  --long-wait-after=SECONDS   Tell Claude when an answer took this many seconds
+                              or more (0 disables). Needs --wait-timing.
   --live=on|off               Claude Code only: a ticking turn clock in the
                               footer, and a slow tool's time while it runs.
   --enabled=on|off            Master switch. off silences every hook without
@@ -189,6 +196,9 @@ resume-note     RESUME_NOTE     CT_RESUME_NOTE      ct_is_onoff             -   
 command-memory  COMMAND_MEMORY  CT_COMMAND_MEMORY   ct_is_onoff             -        ignore
 raise-limit     RAISE_LIMIT     CT_RAISE_LIMIT      ct_is_onoff             -        ignore
 check-note      CHECK_NOTE      CT_CHECK_NOTE       ct_is_onoff             -        ignore
+wait-timing     WAIT_TIMING     CT_WAIT_TIMING      ct_is_onoff             -        ignore
+approval-note   APPROVAL_NOTE   CT_APPROVAL_NOTE    ct_is_onoff             -        ignore
+long-wait-after LONG_WAIT_AFTER CT_LONG_WAIT_AFTER  ct_is_seconds           -        ignore
 live            LIVE            CT_LIVE             ct_is_onoff             -        ignore
 "
 
@@ -1032,14 +1042,16 @@ pane_report() {
      --argjson calls "${calls:-[]}" --argjson told "${told:-[]}" --argjson commands "${commands:-[]}" \
      --argjson history "${history:-[]}" --arg tz "$CT_TZ" --arg zone "$(ct_zone 2>/dev/null)" \
      --arg slow "$CT_SLOW_TOOL_AFTER" --arg timing "$CT_TOOL_TIMING" --arg memory "$CT_COMMAND_MEMORY" \
-     --arg raise "$CT_RAISE_LIMIT" --arg check "$CT_CHECK_NOTE" '
+     --arg raise "$CT_RAISE_LIMIT" --arg check "$CT_CHECK_NOTE" \
+     --arg waits "$CT_WAIT_TIMING" --arg approval "$CT_APPROVAL_NOTE" --arg longwait "$CT_LONG_WAIT_AFTER" '
     {now: $now, project: (if $project == "" then null else $project end), session: $session,
      calls: $calls, told: $told, commands: $commands, history: $history,
      config: $config, config_file: $config_file,
      project_config: (if $project_config == "" then null else $project_config end), doctor: $doctor,
      settings: {tz: (if $tz == "" then null else $tz end), zone: $zone,
                 slow_tool_after: ($slow | tonumber? // 0), tool_timing: $timing,
-                command_memory: $memory, raise_limit: $raise, check_note: $check}}'
+                command_memory: $memory, raise_limit: $raise, check_note: $check,
+                wait_timing: $waits, approval_note: $approval, long_wait_after: ($longwait | tonumber? // 0)}}'
 }
 
 # The median and last columns of one row of the commands report, into
@@ -1258,6 +1270,9 @@ doctor() {
   echo "  command memory  $CT_COMMAND_MEMORY, $cm_runs runs recorded, $cm_write"
   echo "  raise limit     $CT_RAISE_LIMIT"
   echo "  check note      $CT_CHECK_NOTE"
+  echo "  wait timing     $CT_WAIT_TIMING"
+  echo "  approval note   $CT_APPROVAL_NOTE"
+  echo "  long wait note  $([ "$CT_LONG_WAIT_AFTER" -gt 0 ] 2>/dev/null && echo "after ${CT_LONG_WAIT_AFTER}s" || echo "off")"
   echo
 
   echo "State"
@@ -1406,8 +1421,8 @@ HISTORY_LIMIT=$CT_HISTORY_LIMIT
 PROJECTS=$CT_PROJECTS
 
 # Tell Claude the local time each prompt was sent. false also silences the
-# heartbeat, slow tool, slow commands, resumption and time-awareness pointer
-# notes.
+# heartbeat, slow tool, slow commands, approval, long wait, resumption and
+# time-awareness pointer notes.
 INJECT_CONTEXT=$CT_INJECT_CONTEXT
 
 # Tell Claude how long the open turn has run, every this many seconds. 0 disables.
@@ -1436,6 +1451,18 @@ RAISE_LIMIT=$CT_RAISE_LIMIT
 # in the command) and tell it, after a commit, a push or a pull request,
 # which of them failed or have had files change since they ran.
 CHECK_NOTE=$CT_CHECK_NOTE
+
+# Measure how long approvals, questions and plans wait for an answer, remember
+# it and report it.
+WAIT_TIMING=$CT_WAIT_TIMING
+
+# Tell Claude, when a session starts, which commands often ask for approval in
+# this project. Needs WAIT_TIMING, and INJECT_CONTEXT=false silences it.
+APPROVAL_NOTE=$CT_APPROVAL_NOTE
+
+# Tell Claude when an answer took this many seconds or more. 0 disables. Needs
+# WAIT_TIMING, and INJECT_CONTEXT=false silences it.
+LONG_WAIT_AFTER=$CT_LONG_WAIT_AFTER
 
 # Claude Code only: a ticking turn clock in the footer, and a slow tool's time
 # while it runs past its usual time. Display only.
@@ -1692,6 +1719,9 @@ show_config() {
   echo "  Command memory  $CT_COMMAND_MEMORY"
   echo "  Raise limit     $CT_RAISE_LIMIT"
   echo "  Check note      $CT_CHECK_NOTE"
+  echo "  Wait timing     $CT_WAIT_TIMING"
+  echo "  Approval note   $CT_APPROVAL_NOTE"
+  echo "  Long wait after $CT_LONG_WAIT_AFTER s"
   echo "  Live layer      $CT_LIVE"
   echo
   echo -n "  Preview         "; preview

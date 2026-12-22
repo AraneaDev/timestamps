@@ -103,6 +103,17 @@ if state_file="$(ct_state_file "$session_id")"; then
     checknote="on"
   fi
   ct_stage_flag "$session_id" "checknote" "$checknote"
+  # Whether waits for the person are measured, and from how long one the model
+  # is told. Only the note is a note to the model, so INJECT_CONTEXT stops that
+  # and leaves the measuring on. Neither needs the tool hook.
+  waits="off"
+  longwait=0
+  if [ "$CT_ENABLED" = "on" ] && [ "$CT_WAIT_TIMING" = "on" ]; then
+    waits="on"
+    [ "$CT_INJECT_CONTEXT" != "false" ] && longwait="$CT_LONG_WAIT_AFTER"
+  fi
+  ct_stage_flag "$session_id" "waits"    "$waits"
+  ct_stage_flag "$session_id" "longwait" "$longwait"
   ct_stage_flag "$session_id" "project" "$(ct_project_name "$cwd")"
 
   # A sentinel whose mere existence answers "does any session on this machine

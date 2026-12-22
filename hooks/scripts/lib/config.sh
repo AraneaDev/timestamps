@@ -165,6 +165,9 @@ _ct_read_config_file() {
       COMMAND_MEMORY) CT_COMMAND_MEMORY="$value" ;;
       RAISE_LIMIT)    CT_RAISE_LIMIT="$value" ;;
       CHECK_NOTE)     CT_CHECK_NOTE="$value" ;;
+      WAIT_TIMING)    CT_WAIT_TIMING="$value" ;;
+      APPROVAL_NOTE)  CT_APPROVAL_NOTE="$value" ;;
+      LONG_WAIT_AFTER) CT_LONG_WAIT_AFTER="$value" ;;
       LIVE)           CT_LIVE="$value" ;;
     esac
   done < "$file"
@@ -200,6 +203,9 @@ ct_load_config() {
   CT_COMMAND_MEMORY="on"      # remember how long each Bash command takes, per project
   CT_RAISE_LIMIT="on"         # raise a Bash call's time limit when the memory says it will be stopped
   CT_CHECK_NOTE="on"          # after a commit or push, tell the model which checks are out of date
+  CT_WAIT_TIMING="on"         # measure how long approvals, questions and plans wait for an answer
+  CT_APPROVAL_NOTE="on"       # at session start, tell the model which commands often ask for approval here
+  CT_LONG_WAIT_AFTER="900"    # seconds; 0 disables. Tells the model, so INJECT_CONTEXT gates it too
   CT_LIVE="on"                # Claude Code only: live turn clock and slow-tool band
 
   CT_CONFIG_PROBLEMS=""
@@ -323,6 +329,9 @@ ct_validate_config() {
   _ct_require COMMAND_MEMORY ct_is_onoff        on
   _ct_require RAISE_LIMIT    ct_is_onoff        on
   _ct_require CHECK_NOTE     ct_is_onoff        on
+  _ct_require WAIT_TIMING    ct_is_onoff        on
+  _ct_require APPROVAL_NOTE  ct_is_onoff        on
+  _ct_require LONG_WAIT_AFTER ct_is_seconds     900
   _ct_require LIVE           ct_is_onoff        on
 }
 

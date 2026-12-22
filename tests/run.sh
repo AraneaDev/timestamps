@@ -1459,7 +1459,7 @@ is "a rejected format cannot smuggle a second setting into the file" "on" "$CT_E
 # to be wrong, so flag twenty-one is covered the day it is added.
 fresh 'ENABLED=on'
 flag_table="$(sed -n '/^CT_FLAG_TABLE="$/,/^"$/p' "$SCRIPTS/setup.sh" | sed '1d;$d')"
-is "every setting has a flag in the table" "23" \
+is "every setting has a flag in the table" "26" \
   "$(printf '%s\n' "$flag_table" | grep -c '^[a-z]')"
 # shellcheck disable=SC2034  # t_rest is read to consume the rest of the row
 while read -r t_flag t_rest; do
@@ -7440,6 +7440,50 @@ ct_load_config
 is "check setting: --check-note=off writes it" "off" "$CT_CHECK_NOTE"
 contains "check setting: --show lists it" "Check note      off" "$(bash "$SCRIPTS/setup.sh" --show)"
 refutes "check setting: a value that is not on or off is refused" bash "$SCRIPTS/setup.sh" --check-note=maybe
+fresh
+
+echo
+echo "waits: the settings"
+
+fresh
+ct_load_config
+is "wait settings: the defaults" "on|on|900" "$CT_WAIT_TIMING|$CT_APPROVAL_NOTE|$CT_LONG_WAIT_AFTER"
+fresh 'WAIT_TIMING=maybe' 'LONG_WAIT_AFTER=x'
+is "wait settings: a bad value falls back" "on|900" "$CT_WAIT_TIMING|$CT_LONG_WAIT_AFTER"
+contains "wait settings: WAIT_TIMING is named" "WAIT_TIMING=maybe is not valid, using on" "$CT_CONFIG_PROBLEMS"
+contains "wait settings: LONG_WAIT_AFTER is named" "LONG_WAIT_AFTER=x is not valid, using 900" "$CT_CONFIG_PROBLEMS"
+fresh
+bash "$SCRIPTS/setup.sh" --wait-timing=off >/dev/null 2>&1
+bash "$SCRIPTS/setup.sh" --approval-note=off >/dev/null 2>&1
+bash "$SCRIPTS/setup.sh" --long-wait-after=30 >/dev/null 2>&1
+ct_load_config
+is "wait settings: the flags write them" "off|off|30" "$CT_WAIT_TIMING|$CT_APPROVAL_NOTE|$CT_LONG_WAIT_AFTER"
+wt_show="$(bash "$SCRIPTS/setup.sh" --show)"
+contains "wait settings: --show lists wait timing" "Wait timing     off" "$wt_show"
+contains "wait settings: --show lists the approval note" "Approval note   off" "$wt_show"
+contains "wait settings: --show lists the long wait" "Long wait after 30 s" "$wt_show"
+refutes "wait settings: --wait-timing=maybe is refused" bash "$SCRIPTS/setup.sh" --wait-timing=maybe
+refutes "wait settings: --approval-note=maybe is refused" bash "$SCRIPTS/setup.sh" --approval-note=maybe
+refutes "wait settings: --long-wait-after=x is refused" bash "$SCRIPTS/setup.sh" --long-wait-after=x
+
+if command -v jq >/dev/null 2>&1; then
+  # What a prompt stages for the hooks: "waits|longwait".
+  wt_staged() {
+    fresh "$@"
+    printf '{"session_id":"wt","cwd":"%s"}' "$WORK" | bash "$SCRIPTS/user-prompt-submit.sh" >/dev/null
+    printf '%s|%s' "$(ct_read_flag wt waits)" "$(ct_read_flag wt longwait)"
+  }
+  is "wait flags: on by default" "on|900" "$(wt_staged)"
+  is "wait flags: the threshold as configured" "on|30" "$(wt_staged 'LONG_WAIT_AFTER=30')"
+  is "wait flags: INJECT_CONTEXT=false keeps the timing, not the note" "on|0" "$(wt_staged 'INJECT_CONTEXT=false')"
+  is "wait flags: WAIT_TIMING=off" "off|0" "$(wt_staged 'WAIT_TIMING=off')"
+  is "wait flags: ENABLED=off" "off|0" "$(wt_staged 'ENABLED=off')"
+  # Waits are not measured by the tool hook, so they alone do not wake it.
+  wt_staged 'TOOL_TIMING=off' 'HEARTBEAT_AFTER=0' 'SLOW_TOOL_AFTER=0' 'COMMAND_MEMORY=off' 'CHECK_NOTE=off' >/dev/null
+  refutes "wait flags: WAIT_TIMING alone leaves the tool hook asleep" test -e "$(ct_state_file wt).timing-on"
+else
+  skip "wait flags" "jq is not installed"
+fi
 fresh
 
 echo
