@@ -79,10 +79,12 @@ ct_ask_any() {
   local f
   ct_state_dir_var
   for f in "$_CT_STATE_DIR"/*.ask-*; do
-    [ -e "$f" ] || return 1
-    break
+    # A parallel hook may have claimed this one since the glob was expanded.
+    [ -e "$f" ] || continue
+    [ -n "$(find "$_CT_STATE_DIR" -maxdepth 1 -name '*.ask-*' -mmin -4320 2>/dev/null)" ]
+    return
   done
-  [ -n "$(find "$_CT_STATE_DIR" -maxdepth 1 -name '*.ask-*' -mmin -4320 2>/dev/null)" ]
+  return 1
 }
 
 # Is a prompt open in this session? No forks.
@@ -111,7 +113,7 @@ ct_ask_open() {
   [ ! -e "${_CT_STATE_FILE}.ask-${fp}" ] || ct_ask_close "$sid" "$fp" "" answered
   agent="${agent//[!A-Za-z0-9_-]/}"
   printf '%s\t%s\t%s\t%s\n' "$now_ms" "$kind" "$label" "${agent:--}" \
-    > "${_CT_STATE_FILE}.ask-${fp}" 2>/dev/null || :
+    2>/dev/null > "${_CT_STATE_FILE}.ask-${fp}" || :
   return 0
 }
 
@@ -159,7 +161,7 @@ ct_ask_close() {
 
   # One short append each, for the reason the tool log's is one.
   printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$opened" "$end_ms" "$kind" "$label" "$outcome" "$sub" \
-    >> "${base}.waits" 2>/dev/null || :
+    2>/dev/null >> "${base}.waits" || :
   # Outside any project there is nothing a later session could look up.
   ct_read_flag_var "$sid" "project"; project="$_CT_FLAG"
   case "$project" in
@@ -167,7 +169,7 @@ ct_ask_close() {
     *)
       ct_waits_path_var
       printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$epoch" "$project" "$kind" "$label" "$waited" "$outcome" \
-        >> "$_CT_WAITS_PATH" 2>/dev/null || :
+        2>/dev/null >> "$_CT_WAITS_PATH" || :
       ;;
   esac
   # shellcheck disable=SC2034  # the callers' result

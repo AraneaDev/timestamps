@@ -7501,21 +7501,23 @@ is "wait path: the default file" "/h/.claude/claude-timestamp-waits.tsv" \
 
 if command -v jq >/dev/null 2>&1; then
   mkdir -p "$WORK/proj-w"
-  aw_out="$WORK/aw.out"
   # A session with the given settings, as a prompt leaves it.
   aw_start() {
     fresh "$@"
-    : > "$aw_out"
     aw_prompt aw
   }
   aw_prompt() {
     printf '{"session_id":"%s","cwd":"%s"}' "$1" "$WORK/proj-w" | bash "$SCRIPTS/user-prompt-submit.sh" >/dev/null
   }
   # The prompt opens. $1 tool, $2 its input as JSON, $3 extra top-level fields.
+  # The hook may never answer a prompt for the person, so every case checks it
+  # printed nothing.
   aw_ask() {
-    jq -cn --arg t "$1" --argjson i "$2" --argjson top "${3:-null}" --arg cwd "$WORK/proj-w" \
+    local out
+    out="$(jq -cn --arg t "$1" --argjson i "$2" --argjson top "${3:-null}" --arg cwd "$WORK/proj-w" \
       '{session_id: "aw", cwd: $cwd, hook_event_name: "PermissionRequest", tool_name: $t, tool_input: $i} + ($top // {})' \
-      | bash "$SCRIPTS/permission-request.sh" >> "$aw_out"
+      | bash "$SCRIPTS/permission-request.sh")"
+    is "wait: the prompt hook prints nothing" "" "$out"
   }
   # The call finishes. $1 tool, $2 input, $3 duration_ms, $4 extra fields.
   aw_done() {
@@ -7558,7 +7560,6 @@ if command -v jq >/dev/null 2>&1; then
   is "wait: the marker is gone" "0" "$(aw_open)"
   aw_done Bash "$aw_push" 4000
   is "wait: a marker is claimed once" "1" "$(aw_list | wc -l | tr -d ' ')"
-  is "wait: the hook prints nothing" "" "$(cat "$aw_out")"
 
   aw_start
   aw_ask Bash "$aw_push"
@@ -7658,7 +7659,7 @@ if command -v jq >/dev/null 2>&1; then
   for aw_off in WAIT_TIMING=off ENABLED=off; do
     aw_start "$aw_off"
     aw_ask Bash "$aw_push"
-    is "wait: $aw_off leaves no marker and no output" "0|" "$(aw_open)|$(cat "$aw_out")"
+    is "wait: $aw_off leaves no marker" "0" "$(aw_open)"
     # No prompt staged an answer yet, so the hook reads the config itself.
     fresh "$aw_off"
     aw_ask Bash "$aw_push"
@@ -7702,6 +7703,38 @@ if command -v jq >/dev/null 2>&1; then
   is "wait: measured with every per-call setting off" "approval|git push origin|answered|0" "$(aw_list)"
   is "wait: and nothing else is recorded" "" \
     "$(cat "$(ct_state_file aw).tools" "$(ct_state_file aw).turntools" "$CLAUDE_TIMESTAMP_COMMANDS" 2>/dev/null)"
+
+  # Fixed times, so the threshold itself is what decides.
+  fresh
+  ct_ask_open th 1-1 1000000 approval x
+  ct_ask_close th 1-1 1000500 answered
+  is "wait threshold: 500 ms records nothing" "|no" \
+    "$_CT_WAITED_MS|$([ -e "$(ct_state_file th).waits" ] && echo yes || echo no)"
+  ct_ask_open th 1-1 1000000 approval x
+  ct_ask_close th 1-1 1001000 answered
+  is "wait threshold: 1000 ms records" "1000|1" \
+    "$_CT_WAITED_MS|$(wc -l < "$(ct_state_file th).waits" | tr -d ' ')"
+
+  # A dangling link stands in for a marker claimed between the glob and the test.
+  fresh
+  ln -s "$WORK/absent" "$(ct_state_file th).ask-0-0"
+  ct_ask_open th 1-1 1000000 approval x
+  asserts "wait gate: a claimed marker does not hide the others" ct_ask_any
+  mkdir -p "$WORK/aw-find"
+  printf '#!/bin/sh\n: > "%s/aw-found"\n' "$WORK" > "$WORK/aw-find/find"
+  chmod +x "$WORK/aw-find/find"
+  fresh
+  rm -f "$WORK/aw-found"
+  ( PATH="$WORK/aw-find:$PATH"; ct_ask_any ) || :
+  refutes "wait gate: no marker, no find" test -e "$WORK/aw-found"
+
+  # A list that cannot be written stays quiet: a hook's stderr is shown.
+  fresh
+  mkdir -p "$(ct_state_file th).waits"
+  ct_ask_open th 1-1 1000000 approval x
+  is "wait: a failed append says nothing" "" "$(ct_ask_close th 1-1 1001000 answered 2>&1)"
+  ln -s "$WORK/absent/dir" "$(ct_state_file th).ask-2-2"
+  is "wait: nor does a failed marker" "" "$(ct_ask_open th 2-2 1000000 approval x 2>&1)"
 
   is "wait hook: bound to every tool, five seconds" "1 null 5 permission-request.sh" \
     "$(jq -r '.hooks.PermissionRequest | "\(length) \(.[0].matcher) \(.[0].hooks[0].timeout) \(.[0].hooks[0].command | split("/") | last | rtrimstr("\""))"' "$ROOT/hooks/hooks.json")"
