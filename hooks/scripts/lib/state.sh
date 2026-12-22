@@ -1352,6 +1352,15 @@ ct_raise_limit_var() {
   return 0
 }
 
+# A label read from disk goes to the model as it stands, so it is made safe
+# first: control characters dropped, 60 characters at most. Assigns _CT_LABEL,
+# so that a list of labels forks nothing.
+#   $1 the label
+ct_label_var() {
+  _CT_LABEL="${1//[[:cntrl:]]/}"
+  _CT_LABEL="${_CT_LABEL:0:60}"
+}
+
 # The sentence telling the model which commands are usually slow in this
 # project, or nothing. At most three, in two kinds:
 #
@@ -1381,6 +1390,7 @@ ct_slow_commands_note() {
     case "$med" in ''|*[!0-9]*) continue ;; esac
     case "$stopped" in ''|*[!0-9]*) stopped=0 ;; esac
     case "$lim" in ''|*[!0-9]*) lim=0 ;; esac
+    ct_label_var "$key"; key="$_CT_LABEL"
     if [ "$runs" -ge 3 ]; then
       entry="$key ~$(ct_format_duration $(( med / 1000 )))"
       if [ "$stopped" -gt 0 ]; then

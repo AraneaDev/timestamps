@@ -42,6 +42,48 @@ is "approval note: the three asked most, a tie by the most recent" \
 is "approval note: no file, nothing" "" "$(ct_approval_note "$WORK/none.tsv" proj-w "$an_now")"
 is "approval note: outside a project, nothing" "" "$(ct_approval_note "$WORK/an.tsv" - "$an_now")"
 
+
+# Figures that are not whole numbers bash can hold are skipped, not printed.
+: > "$WORK/an.tsv"
+an_rows 9 100 proj-w approval "huge median" 99999999999999999999 answered
+an_rows 8 100 proj-w approval "huge longest" 5000 answered
+an_rows 1 100 proj-w approval "huge longest" 99999999999999999999 answered
+an_rows 3 100 proj-w approval "git push" 40000 answered
+is "approval note: a figure of more than 15 digits drops its row" \
+  "Asked for approval here in the last 30 days: git push (3 times, typically 40s, longest 40s)." "$(an_note)"
+# shellcheck disable=SC2317  # the stand-in is called by ct_approval_note
+is "approval note: nor is one that is not digits printed" \
+  "Asked for approval here in the last 30 days: ok (3 times, typically 5s, longest 5s)." \
+  "$(ct_wait_stats() { printf 'a\t3\t0\tnan\t5000\t1\nb\t3\t0\t5000\t-5\t1\nok\t3\t0\t5000\t5000\t1\n'; }; an_note)"
+
+# A label is read from disk and goes straight to the model: no control
+# characters, and no more than 60 of the rest.
+lab60="$(printf '%060d' 0 | tr 0 a)"
+: > "$WORK/an.tsv"
+an_rows 3 100 proj-w approval 'git\033[31m\007 push' 40000 answered
+is "approval note: control characters are dropped from a label" \
+  "Asked for approval here in the last 30 days: git[31m push (3 times, typically 40s, longest 40s)." "$(an_note)"
+: > "$WORK/an.tsv"
+an_rows 3 100 proj-w approval "${lab60}TAIL" 40000 answered
+is "approval note: a label is cut at 60 characters" \
+  "Asked for approval here in the last 30 days: ${lab60} (3 times, typically 40s, longest 40s)." "$(an_note)"
+# shellcheck disable=SC2317  # the stand-in is called by ct_slow_commands_note
+slow_note() {
+  ( ct_command_stats() { printf '%s\t3\t100000\t100000\t0\t0\t0\t0\n' "$slow_label"; }
+    ct_slow_commands_note "$WORK/an.tsv" proj-w 60 )
+}
+slow_label=$'make\033[2J\r all'
+is "usually slow: control characters are dropped from a label" \
+  "Usually slow in this project: make[2J all ~1m40s (3 runs)." "$(slow_note)"
+slow_label="${lab60}TAIL"
+is "usually slow: a label is cut at 60 characters" \
+  "Usually slow in this project: ${lab60} ~1m40s (3 runs)." "$(slow_note)"
+
+# The label of a tool whose name is not one names nothing, like "Bash (other)".
+: > "$WORK/an.tsv"
+an_rows 9 100 proj-w approval "unknown" 40000 answered
+is "approval note: an unknown tool is not listed" "" "$(an_note)"
+
 # $1 kind, $2 label, $3 ms, $4 threshold, $5 tool
 lw() { ct_long_wait_note_var "$@"; printf '%s' "$_CT_NOTE"; }
 is "long wait: 899 s says nothing" "" "$(lw question AskUserQuestion 899999 900)"
@@ -49,6 +91,11 @@ is "long wait: 900 s does" "That question waited 15m00s for an answer." "$(lw qu
 is "long wait: a plan" "That plan waited 1h12m for an answer." "$(lw plan ExitPlanMode 4320000 900)"
 is "long wait: a command" "That git push waited 1h12m for approval." "$(lw approval "git push" 4320000 900 Bash)"
 is "long wait: an unnamed command" "That Bash call waited 1h12m for approval." "$(lw approval "Bash (other)" 4320000 900 Bash)"
+is "long wait: an unknown tool" "That call waited 1h12m for approval." "$(lw approval unknown 4320000 900 'we ird')"
+is "long wait: control characters are dropped from a label" "That git[31m push waited 1h12m for approval." \
+  "$(lw approval $'git\033[31m\n push' 4320000 900 Bash)"
+is "long wait: a label is cut at 60 characters" "That ${lab60} waited 1h12m for approval." \
+  "$(lw approval "${lab60}TAIL" 4320000 900 Bash)"
 is "long wait: another tool" "That Edit call waited 1h12m for approval." "$(lw approval Edit 4320000 900 Edit)"
 is "long wait: a threshold of 0 is off" "" "$(lw approval Edit 4320000 0 Edit)"
 is "long wait: unmeasured says nothing" "" "$(lw approval Edit - 900 Edit)"
@@ -79,6 +126,9 @@ for an_off in APPROVAL_NOTE=off WAIT_TIMING=off INJECT_CONTEXT=false ENABLED=off
   lacks "session start: $an_off silences the approvals" "Asked for approval" "$(an_start)"
 done
 an_config HEARTBEAT_AFTER=0 SLOW_TOOL_AFTER=0 APPROVAL_NOTE=off
+contains "session start: the pointer names the notes about waiting" \
+  "Timestamps reports turn length, slow tool calls, usually slow commands, frequent approvals, long waits and resumed sessions in system reminders; the timestamps:time-awareness skill explains them and can query session history." \
+  "$an_out"
 contains "session start: the long wait alone still needs the pointer" "in system reminders" "$(an_start)"
 an_config HEARTBEAT_AFTER=0 SLOW_TOOL_AFTER=0 LONG_WAIT_AFTER=0
 contains "session start: so does the approval note alone" "in system reminders" "$(an_start)"

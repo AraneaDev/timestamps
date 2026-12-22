@@ -286,7 +286,7 @@ if [ "$CT_INJECT_CONTEXT" != "false" ]; then
      && { [ "$waits" = "off" ] || { [ "$CT_APPROVAL_NOTE" != "on" ] && [ "$CT_LONG_WAIT_AFTER" -eq 0 ]; }; }; then
     context="The timestamps:time-awareness skill can query session history."
   else
-    context="${context:+$context }Timestamps reports turn length, slow tool calls, usually slow commands and resumed sessions in system reminders; the timestamps:time-awareness skill explains them and can query session history."
+    context="${context:+$context }Timestamps reports turn length, slow tool calls, usually slow commands, frequent approvals, long waits and resumed sessions in system reminders; the timestamps:time-awareness skill explains them and can query session history."
   fi
 fi
 

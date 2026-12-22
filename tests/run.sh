@@ -8134,7 +8134,8 @@ ROWS
   refutes "spans: none without tool timing" test -e "$sb_base.spans"
 
   # shellcheck source=/dev/null
-  source "$ROOT/tests/waiting-notes.sh"
+  source "$ROOT/tests/waiting-notes.sh" \
+    || fail "waiting notes: the tests are read whole" "tests/waiting-notes.sh sourced" "missing, or it does not parse"
 
 else
   skip "session breakdown" "jq is not installed"

@@ -21,7 +21,7 @@
 # It also tells the model things, as additionalContext: that the call just
 # finished was slow (SLOW_TOOL_AFTER), that it waited long for the person
 # (LONG_WAIT_AFTER), and how long the open turn has run
-# (HEARTBEAT_AFTER). Both are staged by the prompt hook already resolved
+# (HEARTBEAT_AFTER). All three are staged by the prompt hook already resolved
 # against INJECT_CONTEXT and ENABLED, so this hook reads a number per note
 # rather than loading configuration for them.
 #

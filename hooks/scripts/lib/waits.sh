@@ -387,7 +387,8 @@ ct_wait_stats() {
 
 # What usually waits for an answer here: the labels asked for approval at
 # least three times in the last 30 days in this project, the three asked most,
-# a tie by the most recent. "Bash (other)" is left out: it names no command.
+# a tie by the most recent. "Bash (other)" and "unknown" are left out: they
+# name no command and no tool.
 # Prints the note, or nothing.
 #   $1 the waits file   $2 project   $3 now (epoch)
 ct_approval_note() {
@@ -397,10 +398,14 @@ ct_approval_note() {
   case "$now" in ''|*[!0-9]*) return 0 ;; esac
   while IFS=$'\t' read -r label asked _ med max _; do
     [ "$n" -lt 3 ] || break
+    # Bash does sums on these: more than 15 digits would overflow them.
+    case "$med" in ''|*[!0-9]*|????????????????*) continue ;; esac
+    case "$max" in ''|*[!0-9]*|????????????????*) continue ;; esac
+    ct_label_var "$label"; label="$_CT_LABEL"
     list="${list:+$list, }$label ($asked times, typically $(ct_format_duration $(( med / 1000 ))), longest $(ct_format_duration $(( max / 1000 ))))"
     n=$(( n + 1 ))
   done < <(ct_wait_stats "$file" "$project" "" "$(( now - 2592000 ))" \
-    | awk -F '\t' '$1 != "" && $1 != "Bash (other)" && $2 + 0 >= 3' \
+    | awk -F '\t' '$1 != "" && $1 != "Bash (other)" && $1 != "unknown" && $2 + 0 >= 3' \
     | LC_ALL=C sort -t "$tab" -k2,2nr -k6,6nr -k1,1)
   if [ -n "$list" ]; then
     printf 'Asked for approval here in the last 30 days: %s.' "$list"
@@ -429,7 +434,10 @@ ct_long_wait_note_var() {
       printf -v _CT_NOTE 'That %s waited %s for an answer.' "$kind" "$took"
       ;;
     approval)
-      if [ "$label" = "Bash (other)" ]; then
+      ct_label_var "$label"; label="$_CT_LABEL"
+      if [ "$label" = "unknown" ]; then
+        label="call"
+      elif [ "$label" = "Bash (other)" ]; then
         label="Bash call"
       elif [ -n "$tool" ] && [ "$tool" != "Bash" ]; then
         label="$label call"
