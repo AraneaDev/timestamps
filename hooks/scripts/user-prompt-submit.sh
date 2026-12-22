@@ -107,10 +107,11 @@ if state_file="$(ct_state_file "$session_id")"; then
   # Whether waits for the person are measured, and from how long one the model
   # is told. Only the note is a note to the model, so INJECT_CONTEXT stops that
   # and leaves the measuring on. Neither needs the sentinel below: an open
-  # prompt wakes the tool hook by itself.
+  # prompt wakes the tool hook by itself. Codex has no permission hook, so
+  # nothing is measured there.
   waits="off"
   longwait=0
-  if [ "$CT_ENABLED" = "on" ] && [ "$CT_WAIT_TIMING" = "on" ]; then
+  if [ "$CT_ENABLED" = "on" ] && [ "$CT_WAIT_TIMING" = "on" ] && [ "${CT_CLIENT:-}" != codex ]; then
     waits="on"
     [ "$CT_INJECT_CONTEXT" != "false" ] && longwait="$CT_LONG_WAIT_AFTER"
   fi
