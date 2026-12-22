@@ -1203,7 +1203,7 @@ ct_note_drawn() {
 
 # Append one finished session and drop anything past the retention limit.
 # Fields: when, seconds, turns, waited, idle, failed tools, project, tool
-# digest. The last two are optional.
+# digest, wait digest. The last three are optional.
 ct_history_append() {
   local file limit tmp lock dead have_lock=0 tries
   file="$(ct_history_path)"
@@ -1267,18 +1267,20 @@ ct_history_append() {
   # millisecond. So: with the lock, no append can be lost. Without it, this
   # one might be. What cannot happen is the record never being written.
   # Trailing columns are omitted rather than written empty, so an installation
-  # that has opted into neither keeps producing exactly the six-field row it
+  # that has opted into none of them keeps producing exactly the six-field row it
   # produced before they existed. Nothing on disk has to be migrated because
   # nothing on disk moves.
   #
-  # A project that is absent while tools are present writes "-", never "".
+  # A column that is absent while a later one is present writes "-", never "".
   # Two adjacent tabs are the input the field-shifting bug in setup.sh's
   # reader needs, and not emitting one is cheaper than defending against it
   # twice more.
   local row
   row="$(printf '%s\t%s\t%s\t%s\t%s\t%s' \
     "$(ct_now iso)" "${1:-0}" "${2:-0}" "${3:-0}" "${4:-0}" "${5:-0}")"
-  if [ -n "${7:-}" ]; then
+  if [ -n "${8:-}" ]; then
+    row="$(printf '%s\t%s\t%s\t%s' "$row" "${6:--}" "${7:--}" "$8")"
+  elif [ -n "${7:-}" ]; then
     row="$(printf '%s\t%s\t%s' "$row" "${6:--}" "$7")"
   elif [ -n "${6:-}" ]; then
     row="$(printf '%s\t%s' "$row" "$6")"

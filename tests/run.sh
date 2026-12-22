@@ -3330,8 +3330,8 @@ refutes  "reader: and calls neither one damaged" grep -q "unreadable" <<< "$out"
 printf '2026-09-01T10:00:00\t3600\t10\t600\t0\n' > "$CLAUDE_TIMESTAMP_HISTORY"
 contains "reader: five fields is still damage" "unreadable" "$(sw)"
 
-printf '2026-09-01T10:00:00\t3600\t10\t600\t0\t0\ta\tb\tc\n' > "$CLAUDE_TIMESTAMP_HISTORY"
-contains "reader: nine fields is damage" "unreadable" "$(sw)"
+printf '2026-09-01T10:00:00\t3600\t10\t600\t0\t0\ta\tb\tc\td\n' > "$CLAUDE_TIMESTAMP_HISTORY"
+contains "reader: ten fields is damage" "unreadable" "$(sw)"
 
 printf '2026-09-01T10:00:00\t3600\tten\t600\t0\t0\n' > "$CLAUDE_TIMESTAMP_HISTORY"
 contains "reader: a non-numeric timing field is damage the count alone missed" \
@@ -3427,14 +3427,14 @@ refutes  "sections: and does not mark the row unreadable" grep -q "unreadable" <
 contains "sections: the usable tool entry survives"       "1m40s" "$out"
 refutes  "sections: the damaged ones do not appear"       grep -q "broken" <<< "$out"
 
-# A row with a 9th field is damaged by the shared validity guard -- reported
+# A row with a 10th field is damaged by the shared validity guard -- reported
 # as unreadable by the totals above -- and must be excluded by BOTH
 # breakdowns below it, not just the by-project one. The slowest-tools pass
 # had its own upper bound missing, which let a malformed row's tool data
 # leak into that table while the same row was being counted as unreadable.
 {
   printf '2026-09-01T10:00:00\t3600\t10\t600\t0\t0\tgamma\tWrite:20:2\n'
-  printf '2026-09-02T10:00:00\t1800\t5\t300\t0\t0\tdelta\tEdit:30:4\textra\n'
+  printf '2026-09-02T10:00:00\t1800\t5\t300\t0\t0\tdelta\tEdit:30:4\t-\textra\n'
 } > "$CLAUDE_TIMESTAMP_HISTORY"
 out="$(bash "$SCRIPTS/setup.sh" --stats 2>&1)"
 contains "sections: an over-long row is counted as unreadable" "1 unreadable" "$out"
@@ -8290,6 +8290,141 @@ if command -v jq >/dev/null 2>&1; then
   : > "$CLAUDE_TIMESTAMP_HISTORY"
 else
   skip "pane" "jq is not installed"
+fi
+
+echo
+echo "waits: per command and over time"
+
+if command -v jq >/dev/null 2>&1; then
+  # The digest the history row keeps.
+  sb_new 100
+  is "wait digest: no waits, nothing" "" "$(ct_wait_digest "$sb_base")"
+  sb_wait 0 10 question AskUserQuestion; sb_wait 20 25 plan ExitPlanMode denied 1
+  sb_wait 30 32 approval make; sb_wait 40 41 approval Edit answered 1; sb_wait 50 0 approval make unmeasured
+  is "wait digest: seconds and count per kind, subagents included" \
+    "approval:3:2,question:10:1,plan:5:1" "$(ct_wait_digest "$sb_base")"
+  sb_new 100
+  sb_wait 0 10 question AskUserQuestion; sb_wait 50 0 approval make unmeasured
+  is "wait digest: a kind without measured waits is left out" "question:10:1" "$(ct_wait_digest "$sb_base")"
+
+  wd_row() { sed 's/^[^\t]*\t//' "$CLAUDE_TIMESTAMP_HISTORY"; }
+  : > "$CLAUDE_TIMESTAMP_HISTORY"
+  ct_history_append 3600 12 900 300 2 "" "" "plan:5:1"
+  is "row: a wait digest alone makes nine fields" $'3600\t12\t900\t300\t2\t-\t-\tplan:5:1' "$(wd_row)"
+  : > "$CLAUDE_TIMESTAMP_HISTORY"
+  ct_history_append 3600 12 900 300 2 "myrepo" "Bash:20:2" "plan:5:1"
+  is "row: all three optional columns" $'3600\t12\t900\t300\t2\tmyrepo\tBash:20:2\tplan:5:1' "$(wd_row)"
+  : > "$CLAUDE_TIMESTAMP_HISTORY"
+  ct_history_append 3600 12 900 300 2 "myrepo" "" ""
+  is "row: an empty wait digest writes no column" $'3600\t12\t900\t300\t2\tmyrepo' "$(wd_row)"
+
+  # Session end writes it, whatever the other columns are set to.
+  wd_end() {
+    printf '{"session_id":"sb","cwd":"%s"}' "$WORK" | bash "$SCRIPTS/session-end.sh" >/dev/null
+    awk -F '\t' '{ print NF, $7, $8, $9 }' "$CLAUDE_TIMESTAMP_HISTORY"
+  }
+  sb_new 100 HISTORY=on SUMMARY=off PROJECTS=off TOOL_TIMING=off
+  sb_wait 10 20 approval make
+  is "session end: the waits are recorded" "9 - - approval:10:1" "$(wd_end)"
+  sb_new 100 HISTORY=on PROJECTS=off WAIT_TIMING=off
+  sb_wait 10 20 approval make
+  is "session end: not with WAIT_TIMING=off" "6   " "$(wd_end)"
+
+  # Over time.
+  wd_stats() { bash "$SCRIPTS/setup.sh" --stats "$@" 2>&1; }
+  wd_waited() { wd_stats "$@" | awk '/^  Claude waited/ { on = 1; print; next } on && /^    / { print; next } { on = 0 }'; }
+  wd_hist() {
+    local day=1 rest
+    : > "$CLAUDE_TIMESTAMP_HISTORY"
+    for rest in "$@"; do
+      printf '2026-12-0%sT10:00:00\t100\t5\t20\t0\t0%b\n' "$day" "$rest" >> "$CLAUDE_TIMESTAMP_HISTORY"
+      day=$(( day + 1 ))
+    done
+  }
+  fresh
+  wd_hist '' '\tprojA' '\tprojA\tBash:20:2'
+  refutes "stats: rows without waits print nothing new" grep -q 'Claude waited\|asked' <<< "$(wd_stats)"
+  wd_hist '' '\tprojA' '\tprojA\tBash:20:2' '\tprojA\t-\tapproval:60:3,question:90:1' \
+    '\t-\t-\tapproval:30:1,plan:45:1' '\t-\t-\tapproval:1:1\textra'
+  out="$(wd_stats)"
+  contains "stats: six to nine columns are read together" "sessions        5" "$out"
+  contains "stats: ten columns are unreadable" "1 unreadable" "$out"
+  is "stats: how long Claude waited, by kind" \
+"  Claude waited   3m45s
+    questions     1m30s  (1 asked)
+    plans         45s  (1 asked)
+    approvals     1m30s  (4 asked)" "$(wd_waited)"
+  is "stats: a dash in the tool column is no tool" "1" "$(wd_stats | sed -n '/slowest tools/,$p' | grep -c 'call')"
+  is "stats: --project filters the waits" \
+"  Claude waited   2m30s
+    questions     1m30s  (1 asked)
+    approvals     1m00s  (3 asked)" "$(wd_waited --project=projA)"
+  is "stats: --since filters the waits" \
+"  Claude waited   1m15s
+    plans         45s  (1 asked)
+    approvals     30s  (1 asked)" "$(wd_waited --since=2026-12-05)"
+  wd_hist '\t-\t-\tapproval:9999999999999999:1,bogus:5:1,plan:x:1,question:5,plan:5:1:1'
+  is "stats: a damaged digest entry is not counted" "" "$(wd_waited)"
+
+  # Per command.
+  wd_wait() { printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$@" >> "$CLAUDE_TIMESTAMP_WAITS"; }
+  wd_cmds() { bash "$SCRIPTS/setup.sh" --commands "$@" 2>&1; }
+  fresh 'TZ=UTC'
+  wd_wait 1700086400 proj approval 'git push' 9000 answered
+  wd_wait 1700000000 proj approval 'git push' 1000 answered
+  wd_wait 1700000000 proj approval 'git push' 4000 answered
+  wd_wait 1700000000 proj approval 'git push' 2001 denied
+  wd_wait 1700900000 proj approval 'git push' - unmeasured
+  wd_wait 1700000000 proj approval 'npm install' 20000 answered
+  wd_wait 1700000000 proj approval 'Edit' - unmeasured
+  wd_wait 1700000000 proj question 'AskUserQuestion' 90000 answered
+  wd_wait 1700000000 proj2 approval 'make' 500000 answered
+  printf 'torn line\n' >> "$CLAUDE_TIMESTAMP_WAITS"
+  is "wait stats: one row a label, most time first" \
+"npm install	1	0	20000	20000	1700000000
+git push	4	1	3000	9000	1700086400" "$(ct_wait_stats "$CLAUDE_TIMESTAMP_WAITS" proj)"
+  is "wait stats: no project, no rows" "" "$(ct_wait_stats "$CLAUDE_TIMESTAMP_WAITS" "")"
+  is "commands: approvals, with no command remembered" \
+"Timestamps commands in proj
+
+  approvals
+  command     asked denied   typical   longest  last asked
+  npm install     1      0       20s       20s  2023-11-14
+  git push        4      1        3s        9s  2023-11-15" "$(wd_cmds --project=proj)"
+  wd_row_c() { printf '%s\t%s\t%s\t%s\t%s\n' 1700000000 proj 'git push' 2000 ok >> "$CLAUDE_TIMESTAMP_COMMANDS"; }
+  wd_row_c
+  out="$(wd_cmds --project=proj)"
+  contains "commands: the approvals come after the commands" \
+    "  git push     1        2s        2s       0        0
+
+  approvals
+" "$out"
+  contains "commands: all projects adds the column" \
+"  project  command     asked denied   typical   longest  last asked
+  proj2    make            1      0     8m20s     8m20s  2023-11-14" "$(wd_cmds --project=all)"
+  is "commands json: the approvals" \
+    '[{"label":"npm install","asked":1,"denied":0,"typical_ms":20000,"longest_ms":20000,"last":1700000000},{"label":"git push","asked":4,"denied":1,"typical_ms":3000,"longest_ms":9000,"last":1700086400}]' \
+    "$(wd_cmds --project=proj --json | jq -c '.approvals')"
+  is "commands json: all projects names each" \
+    '{"project":"proj2","label":"make","asked":1,"denied":0,"typical_ms":500000,"longest_ms":500000,"last":1700000000}' \
+    "$(wd_cmds --project=all --json | jq -c '.approvals[0]')"
+  is "commands json: outside a project there are none" "[]" "$(cd "$WORK" && wd_cmds --json | jq -c '.approvals')"
+  fresh
+  contains "commands: nothing at all says so" "Nothing recorded yet." "$(wd_cmds --project=proj)"
+  refutes "commands: and no approvals table" grep -q approvals <<< "$(wd_cmds --project=proj)"
+
+  # The pane gets the same rows, and reads the wider history.
+  mkdir -p "$WORK/proj-p/.git"
+  wd_wait 1700000000 proj-p approval make 5000 answered
+  wd_hist '\tproj-p\t-\tplan:5:1'
+  out="$(cd "$WORK/proj-p" && CLAUDE_CODE_SESSION_ID=never-seen bash "$SCRIPTS/setup.sh" --pane 2>/dev/null)"
+  is "pane report: the approvals" '[{"label":"make","asked":1,"denied":0,"typical_ms":5000,"longest_ms":5000,"last":1700000000}]' \
+    "$(printf '%s' "$out" | jq -c '.approvals')"
+  is "pane report: a nine-column row is still read" "1 proj-p" \
+    "$(printf '%s' "$out" | jq -r '"\(.history | length) \(.history[0].project)"')"
+  rm -f "$CLAUDE_TIMESTAMP_HISTORY"
+else
+  skip "waits: per command and over time" "jq is not installed"
 fi
 
 echo

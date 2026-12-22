@@ -124,8 +124,11 @@ if [ "$CT_HISTORY" = "on" ] && [ "$_CT_START" -gt 0 ] && [ "$_CT_TURNS" -gt 0 ];
   [ "$CT_PROJECTS" = "on" ] && hist_project="$(ct_project_name "$cwd")"
   hist_tools=""
   [ "$CT_TOOL_TIMING" = "on" ] && hist_tools="$(ct_tool_digest "$log")"
+  # After the leftover prompts were settled above, and before the list goes.
+  hist_waits=""
+  [ "$CT_WAIT_TIMING" = "on" ] && hist_waits="$(ct_wait_digest "$state_file")"
   ct_history_append "$total" "$_CT_TURNS" "$_CT_WAIT" "$_CT_IDLE" "$failed" \
-    "$hist_project" "$hist_tools"
+    "$hist_project" "$hist_tools" "$hist_waits"
 fi
 
 ct_clear_state "$session_id"

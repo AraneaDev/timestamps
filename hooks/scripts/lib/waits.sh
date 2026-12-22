@@ -325,6 +325,65 @@ ct_wait_labels() {
   return 0
 }
 
+# The session's measured waits for its history row, as
+# kind:seconds:count,... in a fixed order, a kind without any left out.
+# Subagents count too: the history says how long Claude waited in total, not how
+# a turn was split.
+#   $1 the state file
+ct_wait_digest() {
+  local file="${1:-}.waits"
+  [ -r "$file" ] || return 0
+  awk -F '\t' '
+    NF == 6 && $1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+$/ && $2 + 0 >= $1 + 0 && ($5 == "answered" || $5 == "denied") {
+      total[$3] += $2 - $1; asked[$3]++ }
+    END {
+      split("approval question plan", kind, " ")
+      for (i = 1; i <= 3; i++) {
+        k = kind[i]
+        if (!asked[k]) continue
+        printf "%s%s:%.0f:%d", sep, k, int(total[k] / 1000), asked[k]; sep = ","
+      }
+    }' "$file" 2>/dev/null
+  return 0
+}
+
+# What the recorded approvals add up to per label, most time first:
+#   [project,] label, asked, denied, median_ms, max_ms, last_epoch
+# Only answered and denied prompts count, so a label with nothing measured is
+# not listed. The median of an even count is the mean of the middle two,
+# rounded down.
+#   $1 the waits file   $2 project   $3 "all" for every project, with its name
+ct_wait_stats() {
+  local file="${1:-}" project="${2:-}" mode="${3:-}" tab=$'\t' cut=3
+  [ -r "$file" ] || return 0
+  if [ "$mode" = "all" ]; then
+    cut=2
+  else
+    mode=""
+    [ -n "$project" ] || return 0
+  fi
+  # The project goes through ENVIRON: -v would read a backslash in a name as
+  # an escape.
+  CT_WANT="$project" awk -F '\t' -v OFS='\t' -v mode="$mode" '
+    NF == 6 && $1 ~ /^[0-9]+$/ && $3 == "approval" && $5 ~ /^[0-9]+$/ && ($6 == "answered" || $6 == "denied") \
+      && (mode == "all" || $2 "" == ENVIRON["CT_WANT"]) {
+      print (mode == "all" ? $2 : "-"), $4, $5, $1, $6
+    }' "$file" 2>/dev/null \
+    | LC_ALL=C sort -t "$tab" -k1,1 -k2,2 -k3,3n \
+    | awk -F '\t' -v OFS='\t' '
+        function row() {
+          if (n == 0) return
+          printf "%.0f\t%s\t%s\t%d\t%d\t%.0f\t%.0f\t%.0f\n", total, project, label, n, denied,
+            int((ms[int((n + 1) / 2)] + ms[int(n / 2) + 1]) / 2), ms[n], last
+        }
+        $1 OFS $2 != key { row(); key = $1 OFS $2; project = $1; label = $2; n = denied = total = last = 0 }
+        { ms[++n] = $3 + 0; total += $3; if ($5 == "denied") denied++; if ($4 + 0 > last) last = $4 + 0 }
+        END { row() }' \
+    | LC_ALL=C sort -t "$tab" -k1,1nr -k2,2 -k3,3 \
+    | cut -f "${cut}-"
+  return 0
+}
+
 # Keep the waits file small: nothing older than 90 days and 5,000 lines at
 # most, newest kept. Anything that is not a whole six-field line is dropped.
 #   $1 the file   $2 now (epoch)
