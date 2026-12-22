@@ -207,7 +207,7 @@ cannot run anything.
 | `CHECK_NOTE` | `on` | Keep track of the checks Claude runs in a session (tests, linters, type checkers and builds, recognised by the words in the command) and tell it, after a commit, a push or a pull request, which of them failed or have had files change since they ran. `setup.sh --session` lists them all. `INJECT_CONTEXT=false` silences it |
 | `RAISE_LIMIT` | `on` | Before a Bash call runs, raise its time limit when the command memory says it would be stopped: to one and a half times the longest run seen in this project, or twice the limit it was last stopped at, up to Claude Code's own maximum. Claude is told each time. It never lowers a limit and never approves a call. Needs `COMMAND_MEMORY=on`; `INJECT_CONTEXT=false` switches it off too, since the plugin does not change a call it may not mention |
 | `COMMAND_MEMORY` | `on` | Remember how long each Bash command takes in each project, by a short key such as `npm test`, and tell Claude at session start which are usually slow or keep being stopped at their time limit. Only a call that one command accounts for is remembered. `INJECT_CONTEXT=false` silences the note, not the recording |
-| `WAIT_TIMING` | `on` | Measure how long approvals, questions and plans wait for an answer, remember it and report it |
+| `WAIT_TIMING` | `on` | Claude Code only: measure how long approvals, questions and plans wait for an answer, remember it and [report it](reports.md#time-claude-waited-on-you) |
 | `APPROVAL_NOTE` | `on` | At session start, tell Claude which commands often ask for approval in this project. Needs `WAIT_TIMING=on`; `INJECT_CONTEXT=false` silences it |
 | `LONG_WAIT_AFTER` | `900` | Tell Claude when an answer took this many seconds or more, `0` disables. Needs `WAIT_TIMING=on`; `INJECT_CONTEXT=false` silences it |
 | `LIVE` | `on` | Claude Code only: the `/timestamps` pane, a ticking turn clock among the footer's labels, and, when a running tool passes its usual time or `SLOW_TOOL_AFTER`, its time under the tool call (Bash, in the terminal) or in a line above the prompt. Display only; nothing is sent to Claude |
@@ -215,7 +215,7 @@ cannot run anything.
 | `IDLE_AFTER` | `3600` | Mark a gap this long between messages, `0` disables |
 | `DATE_ROLLOVER` | `on` | Show the date on the first message after midnight |
 | `SUMMARY` | `on` | Report session totals on exit. Independent of `HISTORY`: both read the same counters, which are kept either way |
-| `SUBAGENTS` | `on` | Stamp subagent messages as well. Also decides whether a subagent is told about its own slow tool calls |
+| `SUBAGENTS` | `on` | Stamp subagent messages as well. Also decides whether a subagent is told about its own slow tool calls and long waits |
 | `TOOL_TIMING` | `off` | Record what each tool call cost and name the slowest |
 | `HISTORY` | `on` | Record each finished session, for `/timestamps:configure` and `--stats`. Independent of `SUMMARY` |
 | `HISTORY_LIMIT` | `200` | How many recorded sessions to keep, 1 or more; `HISTORY=off` keeps none |
@@ -250,11 +250,12 @@ notes, `COMMAND_MEMORY` and `CHECK_NOTE` are on by default and `TOOL_TIMING` is 
 `TOOL_TIMING=off` together brings back the free path,
 where the hook exits before it reads the payload. Claude Code reports how long
 each call took, so the plugin no longer times them itself, but the hook that
-records the number still runs on every call.
+records the number still runs on every call. `WAIT_TIMING` adds a hook when a
+prompt appears, and keeps the per-call hook reading while a prompt is open.
 
-Those timings cover the call alone. Time a permission prompt spent waiting for
-you is not counted against the tool, so a slow turn you spent deciding through
-will show its duration without naming a culprit.
+Those timings cover the call alone: time a permission prompt spent waiting for
+you is not counted against the tool. `WAIT_TIMING` measures that time
+separately, and [the reports](reports.md#time-claude-waited-on-you) show it.
 
 Alongside the config, the plugin writes `~/.claude/claude-timestamp.facts.json`
 at the start of every session. It holds what cannot be worked out by reading

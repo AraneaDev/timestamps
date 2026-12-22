@@ -35,14 +35,29 @@ is left out when calls ran side by side and add up to more than the turn.
 
 | Tab | What it shows |
 | --- | --- |
-| Overview | The session at a glance: how long it has run, how many turns, how long you waited and were away, how many calls were slow, stopped or failed; where the working time went as one bar; the calls that ran well over their usual time; the longest turns; the checks; the last notes sent to Claude |
+| Overview | The session at a glance: how long it has run, how many turns, how long you waited and were away, how many calls were slow, stopped or failed, and how long Claude waited on you; where the working time went as one bar; the calls that ran well over their usual time; the longest turns; what Claude waited on you for; the checks; the last notes sent to Claude |
 | Turns | Every turn with its start, its length and the time its listed calls took, and beside it the marked turn: its calls in the order they ran, each with its usual time, and what no call accounts for |
-| Commands | This project's command memory: runs, usual time, longest run, how often a command was stopped or failed, and the marked command's runs in this session |
+| Commands | This project's command memory: runs, usual time, longest run, how often a command was stopped or failed, and the marked command's runs in this session; under them, the approvals of this project |
 | Checks | Each check run this session, how it ended and how many files have changed since |
-| Told Claude | Every note the plugin sent Claude this session, newest first: slow and stopped calls, raised limits, stale checks, turn length, and what it said at session start |
+| Told Claude | Every note the plugin sent Claude this session, newest first: slow and stopped calls, raised limits, stale checks, turn length, long waits for an answer, and what it said at session start |
 | History | Finished sessions by day (time, how long you waited, turns) and by project when `PROJECTS` is on |
 | Settings | Every setting with its value, which ones you changed, and which a project config pins; the marked one says what it does and what it accepts. Change it here, without a turn of the model |
 | Doctor | What `setup.sh --doctor` finds: the platform, the dependencies, the configuration in force and whether anything is wrong |
+
+## Waiting on you
+
+On **Overview**, `Claude waited` is the time prompts of the main conversation
+were open during your turns. It is the last figure, so a narrow pane drops it
+first. The `Waiting on you` block repeats it and lists questions, plans and
+approvals, with what was refused or not measured, and the five commands or tools
+with the most approval time. These rows are plain sums and can add up to more
+than the figure above them. The block appears once something was asked, and a
+`-` means every prompt went unmeasured.
+
+On **Commands**, the `Approvals` block lists up to ten commands or tools of this
+project by the total time their prompts waited, with how often each asked, the
+typical and longest wait, and how many were refused. See
+[what is not measured](reports.md#what-is-not-measured).
 
 ## Keyboard shortcuts
 
@@ -97,4 +112,5 @@ keep while `LIVE` is on and any of the settings that keep the tool hook awake
 is (the notes, `COMMAND_MEMORY`, `CHECK_NOTE` or `TOOL_TIMING`); with all of
 those off the pane still shows the turns. Like the command memory, the list of
 calls holds a short key per call, never the command line, and both lists are
-cleared when the session ends.
+cleared when the session ends. The approvals come from
+[the waits file](reports.md#the-waits-file), which is kept between sessions.
