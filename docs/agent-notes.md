@@ -21,6 +21,8 @@ has a setting of its own.
 | A Bash call is about to run with a time limit the command memory says is too short | `Timestamps raised this call's limit from 2m00s to 3m30s: bash tests/run.sh has taken up to 2m16s here.` or, for a command only ever stopped, `Timestamps raised this call's limit from 2m00s to 4m00s: npx playwright test was stopped at 2m00s here and has not been seen to finish.` | `RAISE_LIMIT`, `COMMAND_MEMORY` |
 | A commit, a push or a pull request goes through while a check run this session failed, was stopped, or has had files change since | `Before this commit: bash tests/run.sh passed 48m12s ago, 9 files changed since; bash tools/check-docs.sh failed 12m05s ago, not run since.` | `CHECK_NOTE` |
 | A session starts in a project where some commands usually take a minute or more, or were stopped at their limit at least twice | `Usually slow in this project: bash tests/run.sh ~4m02s (12 runs).`, with stopped runs `bash tests/run.sh ~2m16s (3 runs, 2 more stopped at the 2m00s limit)`, and for a command that has rarely finished `npx playwright test stopped at its limit 3 times (limit 2m00s)` | `COMMAND_MEMORY`, `SLOW_TOOL_AFTER` |
+| A session starts in a project where something needed approval at least 3 times in the last 30 days | `Asked for approval here in the last 30 days: git push (7 times, typically 40s, longest 12m00s).`, at most three, most often first | `APPROVAL_NOTE`, `WAIT_TIMING` |
+| A call finishes after its question, plan or approval prompt stayed open 15 minutes or more | `That question waited 1h12m for an answer.`, `That plan waited 1h12m for an answer.` or `That git push waited 1h12m for approval.` | `LONG_WAIT_AFTER`, `WAIT_TIMING` |
 | A session starts an hour or more after the last one in this project, or a conversation is resumed an hour or more after its last activity | `Previous session in this project ended 14h ago (Thu 20:12:05).` or `Resuming this conversation; last activity 14h ago (Thu 20:12:05).` | `RESUME_NOTE` |
 | A conversation is compacted | `Conversation compacted. Session started 09:12:05 (3h04m ago), 41 turns so far, 1h02m of it waiting. Longest turns: 10:37:21 (22m04s), 14:05:10 (15m30s).` | `RESUME_NOTE` |
 
@@ -87,9 +89,13 @@ A note can only reach Claude when a hook runs, so the turn-length note waits
 for the next tool result. A single 31-minute command produces one note when
 it finishes, not one at 15 minutes and another at 30.
 
-Subagents hear about their own slow calls unless `SUBAGENTS` is `off`. The
+Subagents hear about their own slow calls and long waits unless `SUBAGENTS` is
+`off`. The
 turn-length note goes to the main conversation only, since the turn is yours
 and theirs is a part of it.
+
+The two notes about waiting come from Claude Code only. Codex measures no
+waits, so it gets neither.
 
 The resumption note records nothing of its own. Claude Code already keeps a
 transcript per session in a folder per project, and the note reads the time

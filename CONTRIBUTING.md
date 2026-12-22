@@ -22,9 +22,9 @@ convention below. All three take `--no-verify` when you mean it.
 ## Checks
 
 ```bash
-bash tests/run.sh          # 1952 assertions, no framework and no dependencies
+bash tests/run.sh          # 1990 assertions, no framework and no dependencies
 bash tools/check-docs.sh   # the README and docs/ against the code
-shellcheck -S style -e SC1091 hooks/scripts/*.sh hooks/scripts/lib/*.sh tests/run.sh
+shellcheck -S style -e SC1091 hooks/scripts/*.sh hooks/scripts/lib/*.sh tests/*.sh
 ```
 
 All three run in CI, on Linux, macOS and Windows. macOS runs the suite twice,

@@ -353,7 +353,7 @@ function overview(data: PaneData, view: PaneView, w: number, clock: Clock, isCom
       .forEach((n, i) =>
         body.rows.push({
           key: `told-${i}`,
-          segments: clip([{ text: ` ${clock(n.at)}  `, dim: true }, { text: padEnd(n.kind, 9), color: KIND_HUE[n.kind] }, { text: n.text }], w),
+          segments: clip([{ text: ` ${clock(n.at)}  `, dim: true }, { text: padEnd(n.kind, 10), color: KIND_HUE[n.kind] }, { text: n.text }], w),
         }),
       )
   }
@@ -614,7 +614,7 @@ function told(data: PaneData, view: PaneView, w: number, room: number, clock: Cl
     return { rows, targets: [] }
   }
   const marker = Math.min(view.marker, notes.length - 1)
-  const lead = 2 + 8 + 2 + 9
+  const lead = 2 + 8 + 2 + 10
   const textW = Math.max(12, w - lead)
   // Notes are of uneven height: start a little above the marker and stop where the room ends.
   const start = Math.max(0, marker - 2)
@@ -628,7 +628,7 @@ function told(data: PaneData, view: PaneView, w: number, room: number, clock: Cl
     lines.forEach((line, j) => {
       const segments: Segment[] =
         j === 0
-          ? [{ text: clock(n.at, true), dim: true }, { text: '  ' }, { text: padEnd(n.kind, 9), color: KIND_HUE[n.kind], bold: true }, { text: line }]
+          ? [{ text: clock(n.at, true), dim: true }, { text: '  ' }, { text: padEnd(n.kind, 10), color: KIND_HUE[n.kind], bold: true }, { text: line }]
           : [{ text: ' '.repeat(lead - 2) }, { text: line }]
       rows.push({ key: `told-${i}-${j}`, segments: j === 0 ? marked(i === marker, segments, w) : padTo([{ text: '  ' }, ...segments], w) })
     })

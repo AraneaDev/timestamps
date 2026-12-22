@@ -353,8 +353,9 @@ ct_wait_digest() {
 # not listed. The median of an even count is the mean of the middle two,
 # rounded down.
 #   $1 the waits file   $2 project   $3 "all" for every project, with its name
+#   $4 count only prompts from this epoch on
 ct_wait_stats() {
-  local file="${1:-}" project="${2:-}" mode="${3:-}" tab=$'\t' cut=3
+  local file="${1:-}" project="${2:-}" mode="${3:-}" since="${4:-0}" tab=$'\t' cut=3
   [ -r "$file" ] || return 0
   if [ "$mode" = "all" ]; then
     cut=2
@@ -364,8 +365,8 @@ ct_wait_stats() {
   fi
   # The project goes through ENVIRON: -v would read a backslash in a name as
   # an escape.
-  CT_WANT="$project" awk -F '\t' -v OFS='\t' -v mode="$mode" '
-    NF == 6 && $1 ~ /^[0-9]+$/ && $3 == "approval" && $5 ~ /^[0-9]+$/ && ($6 == "answered" || $6 == "denied") \
+  CT_WANT="$project" awk -F '\t' -v OFS='\t' -v mode="$mode" -v since="$since" '
+    NF == 6 && $1 ~ /^[0-9]+$/ && $1 + 0 >= since + 0 && $3 == "approval" && $5 ~ /^[0-9]+$/ && ($6 == "answered" || $6 == "denied") \
       && (mode == "all" || $2 "" == ENVIRON["CT_WANT"]) {
       print (mode == "all" ? $2 : "-"), $4, $5, $1, $6
     }' "$file" 2>/dev/null \
@@ -381,6 +382,61 @@ ct_wait_stats() {
         END { row() }' \
     | LC_ALL=C sort -t "$tab" -k1,1nr -k2,2 -k3,3 \
     | cut -f "${cut}-"
+  return 0
+}
+
+# What usually waits for an answer here: the labels asked for approval at
+# least three times in the last 30 days in this project, the three asked most,
+# a tie by the most recent. "Bash (other)" is left out: it names no command.
+# Prints the note, or nothing.
+#   $1 the waits file   $2 project   $3 now (epoch)
+ct_approval_note() {
+  local file="${1:-}" project="${2:-}" now="${3:-}" tab=$'\t' label asked med max list="" n=0
+  [ -r "$file" ] || return 0
+  [ "$project" != "-" ] || return 0
+  case "$now" in ''|*[!0-9]*) return 0 ;; esac
+  while IFS=$'\t' read -r label asked _ med max _; do
+    [ "$n" -lt 3 ] || break
+    list="${list:+$list, }$label ($asked times, typically $(ct_format_duration $(( med / 1000 ))), longest $(ct_format_duration $(( max / 1000 ))))"
+    n=$(( n + 1 ))
+  done < <(ct_wait_stats "$file" "$project" "" "$(( now - 2592000 ))" \
+    | awk -F '\t' '$1 != "" && $1 != "Bash (other)" && $2 + 0 >= 3' \
+    | LC_ALL=C sort -t "$tab" -k2,2nr -k6,6nr -k1,1)
+  if [ -n "$list" ]; then
+    printf 'Asked for approval here in the last 30 days: %s.' "$list"
+  fi
+  return 0
+}
+
+# That a call waited long for the person, so that what was true when the
+# prompt opened gets checked again. Assigns _CT_NOTE, empty for nothing to say.
+#   $1 kind   $2 label   $3 ms waited, "-" for unmeasured   $4 seconds from
+#   which to say it, 0 is off   $5 the tool: it tells a command's label from a
+#   tool's name
+ct_long_wait_note_var() {
+  local kind="${1:-}" label="${2:-}" ms="${3:-}" after="${4:-}" tool="${5:-}" took
+  _CT_NOTE=""
+  case "$ms"    in ''|*[!0-9]*) return 0 ;; esac
+  case "$after" in ''|*[!0-9]*) return 0 ;; esac
+  # "10#": a leading zero would otherwise read as octal.
+  ms=$((10#$ms))
+  after=$((10#$after))
+  [ "$after" -gt 0 ] || return 0
+  [ $((ms / 1000)) -ge "$after" ] || return 0
+  took="$(ct_format_duration $((ms / 1000)))" || return 0
+  case "$kind" in
+    question|plan)
+      printf -v _CT_NOTE 'That %s waited %s for an answer.' "$kind" "$took"
+      ;;
+    approval)
+      if [ "$label" = "Bash (other)" ]; then
+        label="Bash call"
+      elif [ -n "$tool" ] && [ "$tool" != "Bash" ]; then
+        label="$label call"
+      fi
+      printf -v _CT_NOTE 'That %s waited %s for approval.' "$label" "$took"
+      ;;
+  esac
   return 0
 }
 

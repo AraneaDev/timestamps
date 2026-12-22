@@ -6596,7 +6596,7 @@ is "configure skill: named after its directory" "settings" "$(sed -n 's/^name: /
 asserts "command: /timestamps:configure ships" test -r "$ROOT/commands/configure.md"
 asserts "command: no /timestamps:timestamps beside it" test ! -e "$ROOT/commands/timestamps.md"
 asserts "skill: the script it runs is where it says" test -r "$ROOT/skills/time-awareness/../../hooks/scripts/setup.sh"
-for ta_quote in "Turn running" "That Bash call took" "Previous session in this project ended" "Resuming this conversation" "Conversation compacted" "Usually slow in this project" "(usually"; do
+for ta_quote in "Turn running" "That Bash call took" "Previous session in this project ended" "Resuming this conversation" "Conversation compacted" "Usually slow in this project" "(usually" "Asked for approval here" "for an answer." "for approval." "claude_waited"; do
   contains "skill: explains '$ta_quote'" "$ta_quote" "$(cat "$ta_skill" 2>/dev/null)"
 done
 lacks "skill: no em dashes" "—" "$(cat "$ta_skill" 2>/dev/null)"
@@ -6614,7 +6614,7 @@ if command -v jq >/dev/null 2>&1; then
   contains "pointer: mentions usually slow commands" "usually slow commands" "$(ss_ctx "$(ss_run)")"
   # With every note off there is nothing to report, so the pointer keeps only
   # the part that is still true.
-  fresh 'HEARTBEAT_AFTER=0' 'SLOW_TOOL_AFTER=0' 'RESUME_NOTE=off'
+  fresh 'HEARTBEAT_AFTER=0' 'SLOW_TOOL_AFTER=0' 'RESUME_NOTE=off' 'APPROVAL_NOTE=off' 'LONG_WAIT_AFTER=0'
   is "pointer: with every note off it only offers session history" \
     "The timestamps:time-awareness skill can query session history." "$(ss_ctx "$(ss_run)")"
 else
@@ -8132,6 +8132,10 @@ ROWS
   sb_new 100
   sb_call
   refutes "spans: none without tool timing" test -e "$sb_base.spans"
+
+  # shellcheck source=/dev/null
+  source "$ROOT/tests/waiting-notes.sh"
+
 else
   skip "session breakdown" "jq is not installed"
 fi

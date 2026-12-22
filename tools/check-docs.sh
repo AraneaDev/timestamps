@@ -595,7 +595,7 @@ echo "no case statement inside a command substitution"
 # shellcheck disable=SC2016  # a literal grep pattern, not a subshell
 b3_pat='[$][(].*case .* in [^(]'
 b3_bad=""
-for f in hooks/scripts/*.sh hooks/scripts/lib/*.sh tests/run.sh tools/*.sh; do
+for f in hooks/scripts/*.sh hooks/scripts/lib/*.sh tests/*.sh tools/*.sh; do
   [ -f "$f" ] || continue
   # grep -E rather than -qE: -q exits on the first match, the upstream grep
   # then takes SIGPIPE, and under `pipefail` the whole pipeline reports 141

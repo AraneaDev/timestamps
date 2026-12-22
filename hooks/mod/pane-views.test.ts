@@ -83,7 +83,7 @@ test('overview: over their usual, longest turns, checks and what Claude was told
   expect(rowOf(drawn, '✗ npm test')).toBe('  ✗ npm test           failed 8m20s ago · not run since')
   expect(rowOf(drawn, '! bash tests/run.sh')).toBe('  ! bash tests/run.sh  passed 16m40s ago · 3 files changed since')
   expect(rowOf(drawn, '✓ shellcheck')).toBe('  ✓ shellcheck         passed 1m40s ago · nothing changed since')
-  expect(rowOf(drawn, 'stopped  That')).toBe('  22:28  stopped  That Bash call was stopped at its 2m00s limit (finishes in ~1m05s when it does).')
+  expect(rowOf(drawn, 'stopped   That')).toBe('  22:28  stopped   That Bash call was stopped at its 2m00s limit (finishes in ~1m05s when it does).')
 })
 
 test('overview: the marker walks the rows that open a turn, and o says which', () => {
@@ -166,9 +166,14 @@ test('told: newest first, long notes wrapped under themselves', () => {
   const drawn = draw(at('told'), 70)
   expect(rowOf(drawn, '── ⚑ Told Claude').includes('2 notes · newest first')).toBe(true)
   const from = drawn.findIndex(l => l.includes('22:28:20'))
-  expect(drawn[from]).toBe(' › 22:28:20  stopped  That Bash call was stopped at its 2m00s limit')
-  expect(drawn[from + 1]).toBe('                      (finishes in ~1m05s when it does).')
-  expect(drawn[from + 2]).toBe('   22:25:00  slow     That Bash call took 2m47s (usually 1m07s).')
+  expect(drawn[from]).toBe(' › 22:28:20  stopped   That Bash call was stopped at its 2m00s limit')
+  expect(drawn[from + 1]).toBe('                       (finishes in ~1m05s when it does).')
+  expect(drawn[from + 2]).toBe('   22:25:00  slow      That Bash call took 2m47s (usually 1m07s).')
+})
+
+test('told: the longest kind of note still stands apart from its text', () => {
+  const data = parsePane(JSON.stringify({ now: 1, project: null, session: null, calls: [], commands: [], told: [{ at: 1, kind: 'approvals', text: 'Asked for approval here.' }], history: [], settings: {} }))!
+  expect(lines(paneLayout(data, at('told'), 90, 30, clock)).some(l => l.includes('approvals Asked for'))).toBe(true)
 })
 
 test('history: by day, newest first, then by project', () => {

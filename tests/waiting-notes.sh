@@ -1,0 +1,122 @@
+# shellcheck shell=bash
+# The tests of the notes about waiting. Sourced by tests/run.sh where the other
+# waiting tests end, and uses its helpers and its jq guard; it does not run on
+# its own. A file of its own because shellcheck's memory use on tests/run.sh is
+# at what a machine with 8 GB can give it.
+
+echo
+echo "notes: what Claude is told about waiting"
+
+# Rows of the waits file. $1 how many, $2 age in seconds, $3 project,
+# $4 kind, $5 label, $6 ms, $7 outcome
+an_now="$(date +%s)"
+an_rows() {
+  awk -v n="$1" -v e="$(( an_now - $2 ))" -v p="$3" -v k="$4" -v l="$5" -v ms="$6" -v o="$7" \
+    'BEGIN { for (i = 0; i < n; i++) printf "%d\t%s\t%s\t%s\t%s\t%s\n", e, p, k, l, ms, o }' >> "$WORK/an.tsv"
+}
+an_note() { ct_approval_note "$WORK/an.tsv" proj-w "$an_now"; }
+
+: > "$WORK/an.tsv"
+an_rows 2 100 proj-w approval "git push" 40000 answered
+is "approval note: two prompts say nothing" "" "$(an_note)"
+an_rows 1 100 proj-w approval "git push" 720000 denied
+is "approval note: three are listed, a denied one among them" \
+  "Asked for approval here in the last 30 days: git push (3 times, typically 40s, longest 12m00s)." "$(an_note)"
+an_rows 3 2678400 proj-w approval "npm test" 40000 answered
+an_rows 3 100 proj-w approval "make" - unmeasured
+an_rows 9 100 proj-w approval "Bash (other)" 40000 answered
+an_rows 9 100 proj-w question "AskUserQuestion" 40000 answered
+an_rows 9 100 proj-w plan "ExitPlanMode" 40000 answered
+an_rows 9 100 other approval "cargo build" 40000 answered
+is "approval note: not old, unmeasured, unnamed, other kinds or other projects" \
+  "Asked for approval here in the last 30 days: git push (3 times, typically 40s, longest 12m00s)." "$(an_note)"
+
+: > "$WORK/an.tsv"
+an_rows 3 500 proj-w approval "aaa" 5000 answered
+an_rows 5 100 proj-w approval "Edit" 5000 answered
+an_rows 4 100 proj-w approval "npm test" 5000 answered
+an_rows 3 100 proj-w approval "git push" 5000 answered
+is "approval note: the three asked most, a tie by the most recent" \
+  "Asked for approval here in the last 30 days: Edit (5 times, typically 5s, longest 5s), npm test (4 times, typically 5s, longest 5s), git push (3 times, typically 5s, longest 5s)." \
+  "$(an_note)"
+is "approval note: no file, nothing" "" "$(ct_approval_note "$WORK/none.tsv" proj-w "$an_now")"
+is "approval note: outside a project, nothing" "" "$(ct_approval_note "$WORK/an.tsv" - "$an_now")"
+
+# $1 kind, $2 label, $3 ms, $4 threshold, $5 tool
+lw() { ct_long_wait_note_var "$@"; printf '%s' "$_CT_NOTE"; }
+is "long wait: 899 s says nothing" "" "$(lw question AskUserQuestion 899999 900)"
+is "long wait: 900 s does" "That question waited 15m00s for an answer." "$(lw question AskUserQuestion 900000 900)"
+is "long wait: a plan" "That plan waited 1h12m for an answer." "$(lw plan ExitPlanMode 4320000 900)"
+is "long wait: a command" "That git push waited 1h12m for approval." "$(lw approval "git push" 4320000 900 Bash)"
+is "long wait: an unnamed command" "That Bash call waited 1h12m for approval." "$(lw approval "Bash (other)" 4320000 900 Bash)"
+is "long wait: another tool" "That Edit call waited 1h12m for approval." "$(lw approval Edit 4320000 900 Edit)"
+is "long wait: a threshold of 0 is off" "" "$(lw approval Edit 4320000 0 Edit)"
+is "long wait: unmeasured says nothing" "" "$(lw approval Edit - 900 Edit)"
+
+# The hooks, end to end. $@ config lines
+an_config() {
+  rm -rf "$(ct_state_dir)"; ct_state_ready
+  rm -f "$CLAUDE_TIMESTAMP_COMMANDS" "$CLAUDE_TIMESTAMP_WAITS"
+  printf '%s\n' RESUME_NOTE=off "$@" > "$CLAUDE_TIMESTAMP_CONFIG"
+}
+an_start() {
+  printf '{"session_id":"an","cwd":"%s","source":"startup"}' "$WORK/proj-w" \
+    | bash "$SCRIPTS/session-start.sh" | jq -r '.hookSpecificOutput.additionalContext // ""'
+}
+an_told() { cut -f2,3 "$(ct_state_file "$1").told" 2>/dev/null; }
+an_said="Asked for approval here in the last 30 days: git push (3 times, typically 40s, longest 40s)."
+an_config
+: > "$WORK/an.tsv"; an_rows 3 100 proj-w approval "git push" 40000 answered
+cp "$WORK/an.tsv" "$CLAUDE_TIMESTAMP_WAITS"
+an_out="$(an_start)"
+contains "session start: says what needed approval" "$an_said Timestamps reports" "$an_out"
+is "session start: and keeps it for the pane" "approvals	$an_said" "$(an_told an)"
+lacks "session start: Codex is not told of Claude Code's approvals" "Asked for approval" \
+  "$(CT_CLIENT=codex an_start)"
+for an_off in APPROVAL_NOTE=off WAIT_TIMING=off INJECT_CONTEXT=false ENABLED=off; do
+  an_config "$an_off"
+  cp "$WORK/an.tsv" "$CLAUDE_TIMESTAMP_WAITS"
+  lacks "session start: $an_off silences the approvals" "Asked for approval" "$(an_start)"
+done
+an_config HEARTBEAT_AFTER=0 SLOW_TOOL_AFTER=0 APPROVAL_NOTE=off
+contains "session start: the long wait alone still needs the pointer" "in system reminders" "$(an_start)"
+an_config HEARTBEAT_AFTER=0 SLOW_TOOL_AFTER=0 LONG_WAIT_AFTER=0
+contains "session start: so does the approval note alone" "in system reminders" "$(an_start)"
+an_config HEARTBEAT_AFTER=0 SLOW_TOOL_AFTER=0 WAIT_TIMING=off
+is "session start: without wait timing there is nothing to explain" \
+  "The timestamps:time-awareness skill can query session history." "$(an_start)"
+
+# A prompt open for $3 seconds, then its call. $1 tool, $2 input,
+# $4 duration_ms, $5 extra fields. Prints what Claude is told.
+an_wait() {
+  aw_prompt aw
+  # Not aw_ask: its assertion would land in what this prints.
+  jq -cn --arg t "$1" --argjson i "$2" --argjson top "${5:-null}" --arg cwd "$WORK/proj-w" \
+    '{session_id: "aw", cwd: $cwd, hook_event_name: "PermissionRequest", tool_name: $t, tool_input: $i} + ($top // {})' \
+    | bash "$SCRIPTS/permission-request.sh"
+  aw_back "$3"
+  jq -cn --arg t "$1" --argjson i "$2" --argjson ms "${4:-0}" --argjson top "${5:-null}" --arg cwd "$WORK/proj-w" \
+    '{session_id: "aw", cwd: $cwd, hook_event_name: "PostToolUse", tool_name: $t, tool_input: $i, duration_ms: $ms} + ($top // {})' \
+    | bash "$SCRIPTS/post-tool-use.sh" | jq -r '.hookSpecificOutput.additionalContext // ""'
+}
+an_push='{"command":"git push origin main"}'
+an_config
+is "tool hook: a short wait says nothing" "" "$(an_wait Bash "$an_push" 800)"
+is "tool hook: a long one does" "That git push origin waited 1h12m for approval." "$(an_wait Bash "$an_push" 4320)"
+is "tool hook: and keeps it for the pane" "waited	That git push origin waited 1h12m for approval." "$(an_told aw)"
+is "tool hook: a question" "That question waited 1h12m for an answer." \
+  "$(an_wait AskUserQuestion '{"questions":[{"question":"q"}]}' 4320)"
+is "tool hook: an unnamed command" "That Bash call waited 1h12m for approval." \
+  "$(an_wait Bash '{"command":"sleep 1; git log"}' 4320)"
+is "tool hook: another tool" "That Edit call waited 1h12m for approval." \
+  "$(an_wait Edit '{"file_path":"/x","old_string":"a","new_string":"b"}' 4320)"
+is "tool hook: a subagent hears of its own" "That git push origin waited 1h12m for approval." \
+  "$(an_wait Bash "$an_push" 4320 0 '{"agent_id":"a1"}')"
+an_config SUBAGENTS=off
+is "tool hook: SUBAGENTS=off silences a subagent's" "" \
+  "$(an_wait Bash "$an_push" 4320 0 '{"agent_id":"a1"}')"
+an_config LONG_WAIT_AFTER=0
+is "tool hook: LONG_WAIT_AFTER=0 never does" "" "$(an_wait Bash "$an_push" 4320)"
+an_config SLOW_TOOL_AFTER=60
+is "tool hook: one answer with the slow call" \
+  "That Bash call took 2m00s. That git push origin waited 1h12m for approval." "$(an_wait Bash "$an_push" 4440 120000)"

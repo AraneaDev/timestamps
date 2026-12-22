@@ -18,8 +18,9 @@
 # off by default -- and it costs less than carrying a second measurement path
 # for the case.
 #
-# It also tells the model two things, as additionalContext: that the call just
-# finished was slow (SLOW_TOOL_AFTER), and how long the open turn has run
+# It also tells the model things, as additionalContext: that the call just
+# finished was slow (SLOW_TOOL_AFTER), that it waited long for the person
+# (LONG_WAIT_AFTER), and how long the open turn has run
 # (HEARTBEAT_AFTER). Both are staged by the prompt hook already resolved
 # against INJECT_CONTEXT and ENABLED, so this hook reads a number per note
 # rather than loading configuration for them.
@@ -170,6 +171,7 @@ esac
 # moment is unknown and the wait is counted as unmeasured. The marker alone
 # says that waits were measured when it opened; switched off since, it is left
 # where it is.
+_CT_WAITED_MS=""
 if [ "$asking" = true ] && ct_ask_pending "$session_id"; then
   ct_read_flag_var "$session_id" "waittiming"
   if [ "$_CT_FLAG" != "off" ]; then
@@ -206,9 +208,9 @@ if [ "$ct_timing" = "on" ] && [ -n "$ms" ] && ct_state_ready \
   fi
 fi
 
-# What the model is told. Both notes are facts only; the time-awareness skill
-# is where the advice about them lives. The slow-tool note follows SUBAGENTS,
-# the same switch that decides whether a subagent's messages are stamped --
+# What the model is told. The notes are facts only; the time-awareness skill
+# is where the advice about them lives. The slow-tool and long-wait notes follow
+# SUBAGENTS, the same switch that decides whether a subagent's messages are stamped --
 # but the heartbeat is main-conversation only, whatever SUBAGENTS says.
 # Subagents share the session's heartbeat record (<state>.hb) with the main
 # conversation rather than keeping one of their own, so letting a subagent's
@@ -294,6 +296,17 @@ if [ -n "$ms" ] && [ "$background" != "true" ] && { [ "$ms" -ge 5000 ] || [ -n "
     # shellcheck disable=SC2153  # _CT_NOW is assigned by ct_epoch_var (lib/state.sh)
     printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$_CT_NOW" "$ms" "$tool_name" "${cmd_key:--}" "$tl_outcome" "$tl_agent" \
       >> "${_CT_STATE_FILE}.calls" 2>/dev/null || :
+  fi
+fi
+
+# That this call's prompt stayed open long. Only a call that had a prompt has
+# a wait, so no other call reads the threshold.
+if [ -n "$_CT_WAITED_MS" ] && { [ -z "$agent_id" ] || [ "$subagent_notes" = "on" ]; }; then
+  ct_read_flag_var "$session_id" "longwait"
+  ct_long_wait_note_var "$_CT_WAITED_KIND" "$_CT_WAITED_LABEL" "$_CT_WAITED_MS" "$_CT_FLAG" "$ask_tool" || :
+  if [ -n "$_CT_NOTE" ]; then
+    note="${note:+$note }$_CT_NOTE"
+    ct_told "$session_id" "waited" "$_CT_NOTE"
   fi
 fi
 

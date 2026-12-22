@@ -1126,7 +1126,7 @@ ct_command_stats() {
 # Keep a note that was sent to the model, for the pane's "Told Claude" tab:
 # when, what kind, and the sentence itself.
 #   $1 session id   $2 kind (slow, stopped, turn, checks, raised, usual,
-#   resume)   $3 the note   $4 "force" to skip the staged LIVE switch
+#   resume, approvals, waited)   $3 the note   $4 "force" to skip the staged LIVE switch
 # The pane is the live layer's, so LIVE=off keeps nothing. A hook that runs
 # before any prompt has staged that switch (session start) has the config
 # loaded and decides for itself, then passes "force".
