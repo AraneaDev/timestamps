@@ -312,10 +312,13 @@ function waiting(waited: PaneWaited, w: number): Row[] {
 
 const KIND_HUE: Record<string, string | undefined> = { stopped: WARN, checks: WARN, raised: ACCENT, slow: undefined }
 
-/** The headline figures as one line, for a room too short to spend four rows on a frame. */
+/** The headline figures as one line, as many as fit, for a room too short to spend four rows on a frame. */
 function figuresLine(all: Tile[], columns: number): Row {
+  let shown = all
+  const need = (list: Tile[]) => 1 + list.reduce((sum, t) => sum + cells(`${t.figure} ${t.label}`), 0) + 3 * (list.length - 1)
+  while (shown.length > 1 && need(shown) > columns) shown = shown.slice(0, -1)
   const segments: Segment[] = [{ text: ' ' }]
-  all.forEach((t, i) => {
+  shown.forEach((t, i) => {
     if (i > 0) segments.push({ text: ' · ', dim: true })
     segments.push({ text: t.figure, color: t.color, bold: true }, { text: ` ${t.label}` })
   })

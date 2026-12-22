@@ -229,6 +229,12 @@ test('compact: a short room gets the title, the tabs, the body and the keys, wit
   expect(drawn.some(l => l.includes('┌'))).toBe(false)
 })
 
+test('compact: a figure that does not fit is left out whole, from the end', () => {
+  const figures = (columns: number) => paneLayout(data, at('overview'), columns, 11, clock).rows.find(r => r.key === 'figures')?.segments.map(s => s.text).join('')
+  expect(figures(110)).toBe('  50m00s session · 3 turns · 35m00s you waited · 10m00s away · 7 slow calls · 1 stopped · 1 failed')
+  expect(figures(80)).toBe('  50m00s session · 3 turns · 35m00s you waited · 10m00s away · 7 slow calls')
+})
+
 test('compact: j walks the rows, then goes on to the end of the page, and the keys say what is out of sight', () => {
   const seen = new Set<string>()
   const first = paneLayout(data, at('overview', 0), 198, 11, clock)
