@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.0](https://github.com/AraneaDev/timestamps/compare/v1.0.1...v1.1.0) (2026-12-23)
+
+
+### Features
+
+* measure how long Claude waits for you ([#141](https://github.com/AraneaDev/timestamps/issues/141)) ([427c322](https://github.com/AraneaDev/timestamps/commit/427c32271e87c52668877929fd3a3b3fac7c2141))
+
 ## [1.0.1](https://github.com/AraneaDev/timestamps/compare/v1.0.0...v1.0.1) (2026-12-21)
 
 
