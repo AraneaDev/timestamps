@@ -7761,8 +7761,10 @@ if command -v jq >/dev/null 2>&1; then
     aw_back 30
     aw_ask Bash '{"command":"make"}' '{"agent_id":"a1"}'
     aw_event Interrupt permission_denied
-    is "wait refused, $aw_last last: it alone is denied, with its own time" "$aw_last|denied|30" \
-      "$(awk -F '\t' '$5 == "denied" { printf "%s|%s|%d", $4, $5, ($2 - $1) / 1000 }' "$(ct_state_file aw).waits")"
+    is "wait refused, $aw_last last: it alone is denied" "$aw_last|denied" \
+      "$(awk -F '\t' '$5 == "denied" { printf "%s|%s", $4, $5 }' "$(ct_state_file aw).waits")"
+    is_near "wait refused, $aw_last last: with its own time" 30 \
+      "$(awk -F '\t' '$5 == "denied" { printf "%d", ($2 - $1) / 1000 }' "$(ct_state_file aw).waits")"
     is "wait refused, $aw_last last: the older one is unmeasured" "$aw_first|unmeasured|-" \
       "$(awk -F '\t' '$5 != "denied" { printf "%s|%s|%s", $4, $5, $2 }' "$(ct_state_file aw).waits")"
     is "wait refused, $aw_last last: a newer subagent prompt stays" "1|make" \

@@ -70,7 +70,10 @@ jobs:
 
   test:
     needs: docs-scope
-    if: ${{ !cancelled() }}
+    # Not on a push to main. A pull request has to be up to date with main
+    # before it merges, so what lands is the code this suite just passed on.
+    # Start the workflow by hand to run it on main anyway.
+    if: ${{ !cancelled() && github.event_name != 'push' }}
     # Every supported platform runs the suite, because the differences are real:
     # BSD date (macOS) rejects some GNU format flags, and Git Bash (Windows)
     # ships without a zoneinfo database.
@@ -78,7 +81,9 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-    runs-on: ${{ needs.docs-scope.outputs.docs_only == 'true' && 'ubuntu-latest' || matrix.os }}
+    # A documentation or release PR runs none of the steps that differ per
+    # platform, so it does not wait for a macOS or Windows runner to skip them.
+    runs-on: ${{ (needs.docs-scope.outputs.docs_only == 'true' || startsWith(github.head_ref, 'release-please--branches--')) && 'ubuntu-latest' || matrix.os }}
     # A Windows run took up to 686 seconds before the waiting tests were added.
     timeout-minutes: 25
     defaults:
@@ -101,8 +106,8 @@ jobs:
       # CHANGELOG entry, all cut from a main that just passed this suite on
       # identical code. Re-running the steps below against it re-verifies
       # nothing; it only pays the jq install and the three-OS test matrix
-      # again for no new answer. The job itself still runs, checkout
-      # included, because branch protection names "test (ubuntu-latest)",
+      # again for no new answer. The job itself still runs, on Ubuntu and
+      # checkout included, because branch protection names "test (ubuntu-latest)",
       # "test (macos-latest)" and "test (windows-latest)" as required checks,
       # and a required check that never reports leaves the PR permanently
       # blocked. The guard is keyed on the branch release-please owns.
