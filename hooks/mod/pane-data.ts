@@ -163,8 +163,17 @@ const MIN_RUNS = 3
 const INTERACTIVE = new Set(['AskUserQuestion', 'ExitPlanMode'])
 
 /** What a call is listed as: its command key, or its tool where it has none. */
+/** An MCP tool by its own name: `mcp__server__tool` leaves no room for the part that tells it apart. */
+export const toolName = (tool: string): string => (tool.startsWith('mcp__') ? tool.split('__').slice(2).join('__') || tool : tool)
+
+/** What the calls of the main loop took. A subagent's run beside it, so they are no part of a turn's length. */
+export const ownSeconds = (calls: readonly PaneCall[]): number => Math.floor(calls.reduce((sum, c) => sum + (c.isSubagent ? 0 : c.ms), 0) / 1000)
+
+/** What subagents' calls took. */
+export const besideSeconds = (calls: readonly PaneCall[]): number => Math.floor(calls.reduce((sum, c) => sum + (c.isSubagent ? c.ms : 0), 0) / 1000)
+
 export function callName(call: PaneCall): string {
-  const what = call.key ?? (call.tool === 'Bash' ? 'Bash, several commands' : call.tool)
+  const what = call.key ?? (call.tool === 'Bash' ? 'Bash, several commands' : toolName(call.tool))
   if (INTERACTIVE.has(call.tool)) return `${what} (your answer)`
   return call.isSubagent ? `${what} (subagent)` : what
 }
@@ -216,10 +225,11 @@ export const workingSeconds = (data: PaneData): number => data.turns.reduce((sum
 
 export type Share = { name: string; ms: number; count: number }
 
-/** Where the listed calls' time went, by what they are listed as, most first. */
+/** Where the main loop's listed calls' time went, by what they are listed as, most first. */
 export function composition(calls: readonly PaneCall[]): Share[] {
   const shares = new Map<string, Share>()
   for (const call of calls) {
+    if (call.isSubagent) continue
     const name = callName(call)
     const share = shares.get(name)
     if (share === undefined) shares.set(name, { name, ms: call.ms, count: 1 })

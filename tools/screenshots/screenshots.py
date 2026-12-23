@@ -870,7 +870,7 @@ def shot_doctor():
     )
     raw = proc.stdout + proc.stderr
     (work / "doctor.raw").write_bytes(raw)
-    render(raw, ASSETS / "doctor.webp", cols=84, rows=44, crlf=True)
+    render(raw, ASSETS / "doctor.webp", cols=84, rows=52, crlf=True)
 
 
 def shot_stats():
@@ -1246,6 +1246,9 @@ def shot_skill():
                                "--allowedTools", "Bash", "Skill"]),
             keys=[
                 (6.0, "What is the capital of Portugal? One word, no punctuation."), (7.5, "\r"),
+                # Closes a dialog of Claude Code's own, as in the pane shot:
+                # it would take the question, and Enter would answer it.
+                (14.0, "\x1b"),
                 (16.0, "How long has this session been running, and how much of that "
                        "did I spend waiting for your replies?"), (17.5, "\r"),
             ],
