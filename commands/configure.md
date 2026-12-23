@@ -138,6 +138,9 @@ Some phrasings and what they mean:
 | "don't remember how long my commands take" | `COMMAND_MEMORY=off` |
 | "don't change my commands' time limits" | `RAISE_LIMIT=off` |
 | "don't tell Claude about stale test runs" | `CHECK_NOTE=off` |
+| "don't time how long I take to approve" | `WAIT_TIMING=off` |
+| "don't tell Claude which commands ask for approval" | `APPROVAL_NOTE=off` |
+| "don't tell Claude how long I was away" | `LONG_WAIT_AFTER=0` |
 | "no live clock", "hide the running-tool band" | `LIVE=off` |
 | "name the slow tool after 30s" | `SLOW_AFTER=30`, with `TOOL_TIMING=on` and `%tool` in `MARKER` |
 | "time my tools" | `TOOL_TIMING=on` |
@@ -313,12 +316,15 @@ separated:
 6. failed tools
 7. project, when `PROJECTS=on` was set (`-` means unnamed); `TOOL_TIMING=on`
    alone also writes `-` here, as a placeholder holding field 8's place
-8. tool digest, only when `TOOL_TIMING=on` was set
+8. tool digest, only when `TOOL_TIMING=on` was set (`-` holds field 9's place)
+9. how long Claude waited for the person, as `kind:seconds:count` per kind
+   (approval, question, plan), only when `WAIT_TIMING` was on and a wait was
+   measured
 
-A row carries six, seven or eight fields. Six is a session recorded before
-either optional column was switched on, or by someone who has switched on
-neither, and it counts like any other. A row with fewer than six, more than
-eight, or a non-numeric value in fields two through six has been damaged and
+A row carries six to nine fields. Six is a session recorded before
+any optional column was switched on, or by someone who has switched on
+none, and it counts like any other. A row with fewer than six, more than
+nine, or a non-numeric value in fields two through six has been damaged and
 should be reported rather than counted.
 
 Field 8 reads `Bash:412:18,Read:20:37`: tool name, whole seconds, calls,

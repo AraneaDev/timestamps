@@ -15,7 +15,7 @@ a build that loads hooks modules. In Codex, use the [reports](reports.md).
    a command that regularly hits its time limit call for different fixes.
 
 <p align="center">
-  <img src="../assets/pane.webp" alt="The Overview tab of the pane" width="760">
+  <img src="../assets/pane.webp" alt="The Overview tab of the pane, with the time Claude waited and the Waiting on you block" width="760">
 </p>
 
 <p align="center">
@@ -28,21 +28,37 @@ A call is listed when it took five seconds or more, or was stopped at its
 limit. It is marked `▲` when it ran one and a half times its usual time or
 more, `■` when it was stopped at its limit and `✗` when it failed. A chain of
 commands has no single name, so it is listed as several commands; a call made
-by a subagent says so. "The rest" is a turn's time less its listed calls, and
+by a subagent says so. "The rest" is a turn's time less its listed calls, so it
+includes thinking, writing, shorter calls and any time a prompt waited on you. It
 is left out when calls ran side by side and add up to more than the turn.
 
 ## All eight tabs
 
 | Tab | What it shows |
 | --- | --- |
-| Overview | The session at a glance: how long it has run, how many turns, how long you waited and were away, how many calls were slow, stopped or failed; where the working time went as one bar; the calls that ran well over their usual time; the longest turns; the checks; the last notes sent to Claude |
+| Overview | The session at a glance: how long it has run, how many turns, how long you waited and were away, how many calls were slow, stopped or failed, and how long Claude waited on you; where the working time went as one bar; the calls that ran well over their usual time; the longest turns; what Claude waited on you for; the checks; the last notes sent to Claude |
 | Turns | Every turn with its start, its length and the time its listed calls took, and beside it the marked turn: its calls in the order they ran, each with its usual time, and what no call accounts for |
-| Commands | This project's command memory: runs, usual time, longest run, how often a command was stopped or failed, and the marked command's runs in this session |
+| Commands | This project's command memory: runs, usual time, longest run, how often a command was stopped or failed, and the marked command's runs in this session; under them, the approvals of this project |
 | Checks | Each check run this session, how it ended and how many files have changed since |
-| Told Claude | Every note the plugin sent Claude this session, newest first: slow and stopped calls, raised limits, stale checks, turn length, and what it said at session start |
+| Told Claude | Every note the plugin sent Claude this session, newest first: slow and stopped calls, raised limits, stale checks, turn length, long waits for an answer, and what it said at session start |
 | History | Finished sessions by day (time, how long you waited, turns) and by project when `PROJECTS` is on |
 | Settings | Every setting with its value, which ones you changed, and which a project config pins; the marked one says what it does and what it accepts. Change it here, without a turn of the model |
 | Doctor | What `setup.sh --doctor` finds: the platform, the dependencies, the configuration in force and whether anything is wrong |
+
+## Waiting on you
+
+On **Overview**, `Claude waited` is the time prompts of the main conversation
+were open during your turns. It is the last figure, so a narrow pane drops it
+first. The `Waiting on you` block repeats it and lists questions, plans and
+approvals, with what was denied (refused by you) or not measured, and the five commands or tools
+with the most approval time. These rows are plain sums and can add up to more
+than the figure above them. The block appears once something was asked, and a
+`-` means every prompt went unmeasured.
+
+On **Commands**, the `Approvals` block lists up to ten commands or tools of this
+project by the total time their prompts waited, with how often each asked, the
+typical and longest wait, and how many were denied. See
+[what is not measured](reports.md#what-is-not-measured).
 
 ## Keyboard shortcuts
 
@@ -95,6 +111,10 @@ The panel draws what the hooks recorded and records nothing itself: one run of
 hand. The slow calls and the notes come from two per-session lists the hooks
 keep while `LIVE` is on and any of the settings that keep the tool hook awake
 is (the notes, `COMMAND_MEMORY`, `CHECK_NOTE` or `TOOL_TIMING`); with all of
-those off the pane still shows the turns. Like the command memory, the list of
+those off the pane still shows the turns. Notes about long waits and frequent
+approvals are kept with those settings off too, as long as `LIVE` is on. Like the command memory, the list of
 calls holds a short key per call, never the command line, and both lists are
-cleared when the session ends.
+cleared when the session ends. On **Overview**, `Waiting on you` comes from the
+session's own list of waits, which is cleared then as well. The approvals on
+**Commands** come from [the waits file](reports.md#the-waits-file), which is kept
+between sessions.

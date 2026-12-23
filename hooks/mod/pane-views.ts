@@ -3,7 +3,7 @@
 // the room there is into rows, and live.tsx draws them. Every section stands
 // on a blank row and a rule, with a cell of margin either side, so the pane
 // reads as a page rather than a dump.
-import type { PaneCall, PaneCheck, PaneCommand, PaneData, PaneSetting, PaneTab, PaneTurn, PaneView } from '../../types'
+import type { PaneCall, PaneCheck, PaneCommand, PaneData, PaneSetting, PaneTab, PaneTurn, PaneView, PaneWaited } from '../../types'
 import { formatDuration } from './format.ts'
 import { callName, callsByTurn, checkState, composition, days, overUsual, OVER_USUAL, usualOf, workingSeconds } from './pane-data.ts'
 import type { Share } from './pane-data.ts'
@@ -137,7 +137,7 @@ function keysRow(view: PaneView, open: Target | undefined, columns: number, abov
 
 // -------------------------------------------------------------- overview --
 
-type Tile = { figure: string; label: string; color: string }
+type Tile = { figure: string; label: string; color?: string }
 
 /** The headline figures in one frame, as many as fit, each as wide as the next. */
 function tiles(all: Tile[], columns: number): Row[] {
@@ -249,12 +249,76 @@ function checksSummary(checks: readonly PaneCheck[]): string {
   return parts.join(' · ')
 }
 
+// Where every prompt went unmeasured the time is not known, which is not the
+// same as none: a dash, as --session has it.
+const isUntimed = (waited: PaneWaited): boolean => {
+  const kinds = Object.values(waited.kinds)
+  return kinds.every(k => k.asked === 0) && kinds.some(k => k.unmeasured > 0)
+}
+
+const waitedFigure = (waited: PaneWaited): string => (isUntimed(waited) ? '-' : fmt(waited.waitedSecs))
+
+function waitedTile(waited: PaneWaited): Tile {
+  const color = isUntimed(waited) ? undefined : waited.waitedSecs > 0 ? TITLE : OK
+  return { figure: waitedFigure(waited), label: 'Claude waited', color }
+}
+
+/**
+ * What Claude waited on the person for: a row per kind that was asked, and
+ * under the approvals what they were for. Empty when nothing was. No bars:
+ * these are plain sums, and may come to more than the figure on the rule.
+ */
+function waiting(waited: PaneWaited, w: number): Row[] {
+  const kinds = (['question', 'plan', 'approval'] as const)
+    .map(name => ({ name, ...waited.kinds[name] }))
+    .filter(k => k.asked + k.denied + k.unmeasured > 0)
+  if (kinds.length === 0) return []
+  const top = waited.labels.slice(0, 5)
+  // A kind's name stands in the same column as a label, two cells further out.
+  const nameW = Math.max(8, Math.min(30, w - 32, Math.max(0, ...top.map(l => cells(l.label)))))
+  // Counts too long for their row go on under themselves, each kept whole: a
+  // count cut off says nothing.
+  const line = (key: string, lead: string, name: string, size: number, time: string, counts: string[]): Row[] => {
+    const head = `${lead}${padEnd(fit(name, size), size)}`
+    const under = cells(head) + 10
+    const parts: string[] = []
+    for (const count of counts) {
+      const joined = `${parts[parts.length - 1] ?? ''}, ${count}`
+      if (parts.length > 0 && cells(joined) < w - under) parts[parts.length - 1] = joined
+      else parts.push(count)
+    }
+    return parts.map((part, i) => ({
+      key: i === 0 ? key : `${key}-${i}`,
+      segments: clip(
+        [...(i === 0 ? [{ text: head }, { text: padStart(time, 8), bold: true }, { text: '  ' }] : [{ text: ' '.repeat(under) }]), { text: `${part}${i < parts.length - 1 ? ',' : ''}`, dim: true }],
+        w,
+      ),
+    }))
+  }
+  const rows: Row[] = [rule('waiting', '‖', 'Waiting on you', `${waitedFigure(waited)} Claude waited`, w), blank('gap-waiting')]
+  for (const k of kinds) {
+    const notes: string[] = []
+    if (k.asked > 0) notes.push(`${k.asked} asked`)
+    if (k.denied > 0) notes.push(`${k.denied} denied`)
+    if (k.unmeasured > 0) notes.push(`${k.unmeasured} not measured`)
+    rows.push(...line(`waiting-${k.name}`, ' ', `${k.name}s`, nameW + 2, k.asked > 0 ? fmt(k.secs) : '-', notes))
+    if (k.name !== 'approval') continue
+    top.forEach((l, i) => rows.push(...line(`waiting-label-${i}`, '   ', l.label, nameW, fmt(l.secs), [plural(l.asked, 'time')])))
+    if (waited.labels.length > top.length) rows.push(dimText('waiting-more', `   +${waited.labels.length - top.length} more`))
+  }
+  rows.push(blank('gap-waiting-end'))
+  return rows
+}
+
 const KIND_HUE: Record<string, string | undefined> = { stopped: WARN, checks: WARN, raised: ACCENT, slow: undefined }
 
-/** The headline figures as one line, for a room too short to spend four rows on a frame. */
+/** The headline figures as one line, as many as fit, for a room too short to spend four rows on a frame. */
 function figuresLine(all: Tile[], columns: number): Row {
+  let shown = all
+  const need = (list: Tile[]) => 1 + list.reduce((sum, t) => sum + cells(`${t.figure} ${t.label}`), 0) + 3 * (list.length - 1)
+  while (shown.length > 1 && need(shown) > columns) shown = shown.slice(0, -1)
   const segments: Segment[] = [{ text: ' ' }]
-  all.forEach((t, i) => {
+  shown.forEach((t, i) => {
     if (i > 0) segments.push({ text: ' · ', dim: true })
     segments.push({ text: t.figure, color: t.color, bold: true }, { text: ` ${t.label}` })
   })
@@ -278,6 +342,10 @@ function overview(data: PaneData, view: PaneView, w: number, clock: Clock, isCom
         { figure: String(data.calls.length), label: 'slow calls', color: ACCENT },
         { figure: String(stopped), label: 'stopped', color: stopped > 0 ? WARN : OK },
         { figure: String(failed), label: 'failed', color: failed > 0 ? BAD : OK },
+        // The other direction from 'you waited': the person kept Claude waiting.
+        // Last, so it is the first to go when room is short and pushes no other
+        // figure out: the rule of 'Waiting on you' repeats it.
+        ...(data.claudeWaited === null ? [] : [waitedTile(data.claudeWaited)]),
       ],
     ),
     blank('gap-tiles'),
@@ -335,6 +403,10 @@ function overview(data: PaneData, view: PaneView, w: number, clock: Clock, isCom
   }
   body.rows.push(blank('gap-longest-end'))
 
+  // Below the rows the marker stands on: above them it would push the first
+  // out of a short room, and the page would open scrolled past its figures.
+  if (data.claudeWaited !== null) body.rows.push(...waiting(data.claudeWaited, w))
+
   body.rows.push(rule('checks', '✓', 'Checks', checksSummary(data.checks), w, OK), blank('gap-checks'))
   if (data.checks.length === 0) body.rows.push(dimText('checks-none', ' No check has run yet: a command with test, lint, check or build in it.'))
   else {
@@ -353,7 +425,7 @@ function overview(data: PaneData, view: PaneView, w: number, clock: Clock, isCom
       .forEach((n, i) =>
         body.rows.push({
           key: `told-${i}`,
-          segments: clip([{ text: ` ${clock(n.at)}  `, dim: true }, { text: padEnd(n.kind, 9), color: KIND_HUE[n.kind] }, { text: n.text }], w),
+          segments: clip([{ text: ` ${clock(n.at)}  `, dim: true }, { text: padEnd(n.kind, 10), color: KIND_HUE[n.kind] }, { text: n.text }], w),
         }),
       )
   }
@@ -430,7 +502,12 @@ function turnDetail(turn: PaneTurn, calls: PaneCall[], usual: Map<string, number
   })
   // Calls that ran side by side add up to more than the turn; a running turn's remainder is still moving.
   if (rest >= 1 && turn.how !== 'running') {
-    rows.push({ key: 'detail-rest', segments: clip([{ text: ' '.repeat(9) }, { text: padStart(fmt(rest), 8), dim: true }, { text: '  ░ thinking, writing, calls under 5s', dim: true }], w) })
+    // Wrapped under its own text where the detail is narrow: it is the one place
+    // that says what the remainder holds.
+    wrap('thinking, writing, waiting on you, calls under 5s', Math.max(8, w - 21)).forEach((part, i) => {
+      const lead = i === 0 ? [{ text: ' '.repeat(9) }, { text: padStart(fmt(rest), 8), dim: true }, { text: `  ░ ${part}`, dim: true }] : [{ text: `${' '.repeat(21)}${part}`, dim: true }]
+      rows.push({ key: i === 0 ? 'detail-rest' : `detail-rest-${i}`, segments: clip(lead, w) })
+    })
   }
   return rows
 }
@@ -537,12 +614,46 @@ function commandDetail(data: PaneData, command: PaneCommand, w: number, clock: C
   return rows
 }
 
+// The approvals of this project, under the commands: the time in a label's
+// row is the person's, not the command's.
+function approvals(data: PaneData, w: number): Row[] {
+  if (data.approvals.length === 0) return []
+  const top = data.approvals.slice(0, 10)
+  // Room beside the figures for the header's words and for what was denied.
+  const nameW = Math.max(9, Math.min(30, w - 36, Math.max(...top.map(a => cells(a.label)))))
+  // Said as the Commands rule says its order; bash sends them in that order.
+  const note = `${data.approvals.length} · most waiting first`
+  const rows: Row[] = [
+    blank('gap-approvals-above'),
+    rule('approvals', '‖', 'Approvals', note, w),
+    blank('gap-approvals'),
+    { key: 'approvals-head', segments: clip([{ text: `  ${padEnd('asked for', nameW)}${padStart('asked', 7)}${padStart('typical', 8)}${padStart('longest', 8)}`, dim: true }], w) },
+  ]
+  top.forEach((a, i) =>
+    rows.push({
+      key: `approval-${i}`,
+      segments: clip(
+        [
+          { text: `  ${padEnd(fit(a.label, nameW), nameW)}` },
+          { text: padStart(String(a.asked), 7), dim: true },
+          { text: padStart(span(a.typicalMs), 8), bold: true },
+          { text: padStart(span(a.longestMs), 8), dim: true },
+          ...(a.denied > 0 ? [{ text: `  ${a.denied} denied`, color: WARN }] : []),
+        ],
+        w,
+      ),
+    }),
+  )
+  if (data.approvals.length > top.length) rows.push(dimText('approvals-more', `  +${data.approvals.length - top.length} more`))
+  return rows
+}
+
 function commands(data: PaneData, view: PaneView, w: number, room: number, clock: Clock): Body {
   const order = commandOrder(data, view.isByTime)
   const head = rule('commands', '◔', 'Commands', data.project === null ? '' : `${order.length} remembered in ${data.project}`, w)
   if (order.length === 0) {
     const why = data.project === null ? ' This directory is not in a project, so nothing is remembered here.' : ' Nothing remembered for this project yet.'
-    return { rows: [head, blank('gap-commands'), dimText('commands-none', why)], targets: [] }
+    return { rows: [head, blank('gap-commands'), dimText('commands-none', why), ...approvals(data, w)], targets: [] }
   }
   const isWide = w >= 100
   const listW = isWide ? Math.min(64, Math.floor(w * 0.5)) : w
@@ -584,7 +695,7 @@ function commands(data: PaneData, view: PaneView, w: number, room: number, clock
   if (below > 0) list.push(more('commands-below', below, '↓'))
   const chosen = order[marker]
   const detail = chosen === undefined ? [] : commandDetail(data, chosen, isWide ? w - listW - 3 : w, clock)
-  return { rows: split(list, detail, listW, isWide), targets: order.map(() => null) }
+  return { rows: [...split(list, detail, listW, isWide), ...approvals(data, w)], targets: order.map(() => null) }
 }
 
 // ---------------------------------------------------------------- checks --
@@ -614,7 +725,7 @@ function told(data: PaneData, view: PaneView, w: number, room: number, clock: Cl
     return { rows, targets: [] }
   }
   const marker = Math.min(view.marker, notes.length - 1)
-  const lead = 2 + 8 + 2 + 9
+  const lead = 2 + 8 + 2 + 10
   const textW = Math.max(12, w - lead)
   // Notes are of uneven height: start a little above the marker and stop where the room ends.
   const start = Math.max(0, marker - 2)
@@ -628,7 +739,7 @@ function told(data: PaneData, view: PaneView, w: number, room: number, clock: Cl
     lines.forEach((line, j) => {
       const segments: Segment[] =
         j === 0
-          ? [{ text: clock(n.at, true), dim: true }, { text: '  ' }, { text: padEnd(n.kind, 9), color: KIND_HUE[n.kind], bold: true }, { text: line }]
+          ? [{ text: clock(n.at, true), dim: true }, { text: '  ' }, { text: padEnd(n.kind, 10), color: KIND_HUE[n.kind], bold: true }, { text: line }]
           : [{ text: ' '.repeat(lead - 2) }, { text: line }]
       rows.push({ key: `told-${i}-${j}`, segments: j === 0 ? marked(i === marker, segments, w) : padTo([{ text: '  ' }, ...segments], w) })
     })

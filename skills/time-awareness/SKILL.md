@@ -1,6 +1,6 @@
 ---
 name: time-awareness
-description: Use when a Timestamps system reminder or Codex hook context says how long a turn has run, that a tool call was slow, or that a conversation or project is resumed after a gap; when the user asks how long something took, when they started, or where their time went; before saying that tests pass or work is verified; and before writing a date into notes, memory, a commit or a document.
+description: Use when a Timestamps system reminder or Codex hook context says how long a turn has run, that a tool call was slow, that a question, plan or approval prompt waited long, which calls often need approval, or that a conversation or project is resumed after a gap; when the user asks how long something took, when they started, or where their time went; before saying that tests pass or work is verified; and before writing a date into notes, memory, a commit or a document.
 user-invocable: false
 ---
 
@@ -83,6 +83,24 @@ have taken the time. A chain of commands, a loop or a multi-line script is
 not remembered. When a command's duration is worth knowing, run it as a call
 of its own, with at most `cd`, a `timeout` in front and a pipe behind.
 
+## Waiting for the user
+
+**`Asked for approval here in the last 30 days: git push (7 times, typically 40s, longest 12m00s).`**
+arrives at session start. **`That question waited 1h12m for an answer.`**,
+**`That plan waited 1h12m for an answer.`** and
+**`That git push waited 1h12m for approval.`** arrive with the result of a call
+whose prompt stayed open long.
+
+- Say at the start which steps are likely to need the user, and keep the
+  normal order.
+- After a long wait, check what may have moved: the branch, CI, servers and
+  files you edited or the user may have.
+- Ask related questions together rather than one at a time.
+- The list is history. Permissions may have changed since, so do not state that
+  a prompt will come.
+- A slow approval is never a reason to use another command, tool or wrapper to
+  avoid the prompt, or to suggest looser permissions unasked.
+
 ## Before saying the work is verified
 
 **`Before this commit: bash tests/run.sh passed 48m12s ago, 9 files changed since; bash tools/check-docs.sh failed 12m05s ago, not run since.`**
@@ -151,7 +169,11 @@ tool that took most of it.
 In both reports, **waiting** is the time the user spent waiting for your
 replies, from each prompt to its answer. **Away** is the breaks between one
 of your replies and the user's next prompt. Neither is time you spent
-waiting for the user.
+waiting for the user. That is `claude_waited` in `--session --json`, and the
+split of turn time in the text report: how long questions, plans and approval
+prompts stayed open during your turns, with subagents counted apart. A prompt
+that could not be measured is counted and adds no time, and `claude_waited` is
+`null` when waits are not measured.
 
 Recorded sessions, all of them, the last week, or one project:
 

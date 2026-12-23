@@ -58,6 +58,24 @@ export type PaneSetting = {
   isPinned: boolean
 }
 
+/** One kind of prompt in the main conversation. */
+export type PaneWaitKind = { asked: number; denied: number; unmeasured: number; secs: number }
+
+/**
+ * How long Claude waited on the person in this session, as far as the pane
+ * draws it. `waitedSecs` counts two prompts open at once one time, inside
+ * turns only; the kinds and labels are plain sums, so they can come to more.
+ */
+export type PaneWaited = {
+  waitedSecs: number
+  kinds: { question: PaneWaitKind; plan: PaneWaitKind; approval: PaneWaitKind }
+  /** what the approvals were for, most time first */
+  labels: { label: string; secs: number; asked: number }[]
+}
+
+/** One label of this project's approvals across sessions. */
+export type PaneApproval = { label: string; asked: number; denied: number; typicalMs: number; longestMs: number; last: number }
+
 /** Everything the pane draws, as `setup.sh --pane` reported it (hooks/mod/pane-data.ts). */
 export type PaneData = {
   /** epoch seconds the report was made */
@@ -73,6 +91,9 @@ export type PaneData = {
   calls: PaneCall[]
   checks: PaneCheck[]
   commands: PaneCommand[]
+  /** null where waits are not measured, or the setup.sh is older than that */
+  claudeWaited: PaneWaited | null
+  approvals: PaneApproval[]
   told: PaneNote[]
   history: PaneSession[]
   /** the zone clock times are shown in; null for the machine's own */

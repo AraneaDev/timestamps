@@ -1,7 +1,8 @@
 // One session as `setup.sh --pane` reports it, shared by the pane's tests.
 // 1_700_000_000 is 22:13:20 UTC. Three turns: the first short; the second
 // long, with a call far over its usual time, one stopped, one failed, a
-// chain and a subagent's; the third still running.
+// chain and a subagent's; the third still running. Claude waited on prompts
+// for part of the turns: a question, a plan and ten approvals.
 export const REPORT = {
   now: 1_700_003_000,
   project: 'app',
@@ -22,6 +23,28 @@ export const REPORT = {
       { n: 9, start: 'x', secs: 1, how: 'stop' },
       { n: 10, start: 1, secs: 1, how: 'nonsense' },
     ],
+    // The kinds are plain sums and come to more than waited_secs, which counts
+    // two prompts open at once one time.
+    claude_waited: {
+      turn_secs: 2100,
+      tools_secs: 402,
+      waited_secs: 431,
+      rest_secs: 1267,
+      kinds: {
+        question: { asked: 2, denied: 0, unmeasured: 0, secs: 125, typical_secs: 62, longest_secs: 94 },
+        plan: { asked: 1, denied: 0, unmeasured: 0, secs: 88, typical_secs: 88, longest_secs: 88 },
+        approval: { asked: 10, denied: 1, unmeasured: 1, secs: 236, typical_secs: 14, longest_secs: 102 },
+      },
+      labels: [
+        { label: 'git push', secs: 151, asked: 3 },
+        { label: 'npm install', secs: 44, asked: 2 },
+        { label: 'Edit', secs: 21, asked: 2 },
+        { label: 'docker compose up', secs: 12, asked: 1 },
+        { label: 'WebFetch', secs: 5, asked: 1 },
+        { label: 'rm', secs: 3, asked: 1 },
+      ],
+      subagents: { asked: 1, unmeasured: 0, secs: 19 },
+    },
   },
   calls: [
     { at: 1_700_000_400, ms: 71_000, tool: 'Bash', key: 'bash tests/run.sh', outcome: 'ok', subagent: false },
@@ -39,6 +62,12 @@ export const REPORT = {
     { key: 'bash tests/run.sh', runs: 12, median_ms: 65_000, last_ms: 71_000, failed: 1, stopped: 2, limit_ms: 120_010, max_ms: 136_000 },
     { key: 'make', runs: 2, median_ms: 6_000, last_ms: 7_000, failed: 0, stopped: 0, limit_ms: 0, max_ms: 7_000 },
     { key: 'ls', runs: 4, median_ms: 40, last_ms: 30, failed: 0, stopped: 0, limit_ms: 0, max_ms: 90 },
+  ],
+  approvals: [
+    { label: 'git push', asked: 14, denied: 1, typical_ms: 38_000, longest_ms: 720_000, last: 1_700_002_000 },
+    { label: 'npm install', asked: 9, denied: 0, typical_ms: 26_000, longest_ms: 141_000, last: 1_700_001_500 },
+    { label: 'Edit', asked: 22, denied: 2, typical_ms: 4_000, longest_ms: 61_000, last: 1_700_002_900 },
+    { label: 'docker compose up', asked: 3, denied: 0, typical_ms: 12_000, longest_ms: 33_000, last: 1_699_900_000 },
   ],
   told: [
     { at: 1_700_000_700, kind: 'slow', text: 'That Bash call took 2m47s (usually 1m07s).' },

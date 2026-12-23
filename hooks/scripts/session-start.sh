@@ -88,6 +88,7 @@ fi
 # it needs jq to be present, which by here it is.
 CT_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib"
 source "$CT_LIB/state.sh"
+source "$CT_LIB/waits.sh"
 
 # origin is the payload's source: how this session began (startup, resume, clear, compact, fork),
 # and transcript_path is where Claude Code keeps it: together, all the
@@ -260,14 +261,32 @@ if [ "$CT_INJECT_CONTEXT" != "false" ]; then
       context="${context:+$context }$slow_cmds"
     fi
   fi
+  # Waits are only recorded under Claude Code: hooks/codex-hooks.json binds no
+  # permission hook, and Codex is not told what another client's prompts did.
+  waits="off"
+  if [ "$CT_WAIT_TIMING" = "on" ] && [ "${CT_CLIENT:-}" != codex ]; then
+    waits="on"
+  fi
+  # Looked for first, so a machine with nothing recorded forks nothing.
+  ct_waits_path_var
+  if [ "$waits" = "on" ] && [ "$CT_APPROVAL_NOTE" = "on" ] && [ -r "$_CT_WAITS_PATH" ]; then
+    approvals="$(ct_approval_note "$_CT_WAITS_PATH" "$(ct_project_name "$cwd")" "$(date +%s)")"
+    if [ -n "$approvals" ]; then
+      if [ "$CT_LIVE" = "on" ]; then
+        ct_told "$session_id" "approvals" "$approvals" force
+      fi
+      context="${context:+$context }$approvals"
+    fi
+  fi
   # With every note switched off there is nothing for the skill to explain,
   # so the pointer says only what is still true. The values were validated as
   # whole numbers on load, and `-eq` reads them as decimal, so "00" is 0 too.
   if [ "$CT_HEARTBEAT_AFTER" -eq 0 ] && [ "$CT_SLOW_TOOL_AFTER" -eq 0 ] \
-     && [ "$CT_RESUME_NOTE" != "on" ]; then
+     && [ "$CT_RESUME_NOTE" != "on" ] \
+     && { [ "$waits" = "off" ] || { [ "$CT_APPROVAL_NOTE" != "on" ] && [ "$CT_LONG_WAIT_AFTER" -eq 0 ]; }; }; then
     context="The timestamps:time-awareness skill can query session history."
   else
-    context="${context:+$context }Timestamps reports turn length, slow tool calls, usually slow commands and resumed sessions in system reminders; the timestamps:time-awareness skill explains them and can query session history."
+    context="${context:+$context }Timestamps reports turn length, slow tool calls, usually slow commands, frequent approvals, long waits and resumed sessions in system reminders; the timestamps:time-awareness skill explains them and can query session history."
   fi
 fi
 

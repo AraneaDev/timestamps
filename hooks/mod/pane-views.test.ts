@@ -52,8 +52,8 @@ test('the keys are on the last row of the room, and every tab keeps its digit at
 test('overview: the tiles, in one frame', () => {
   const drawn = draw(at('overview'))
   expect(drawn[5]).toBe(` ┌${'─'.repeat(96)}┐`)
-  expect(drawn[6]?.replace(/ +/g, ' ')).toBe(' │ 50m00s │ 3 │ 35m00s │ 10m00s │ 7 │ 1 │ 1 │')
-  expect(drawn[7]?.replace(/ +/g, ' ')).toBe(' │ session │ turns │ you waited │ away │ slow calls │ stopped │ failed │')
+  expect(drawn[6]?.replace(/ +/g, ' ')).toBe(' │ 50m00s │ 3 │ 35m00s │ 10m00s │ 7 │ 1 │ 1 │ 7m11s │')
+  expect(drawn[7]?.replace(/ +/g, ' ')).toBe(' │ session │ turns │ you waited │ away │ slow calls │ stopped │ failed │ Claude waited │')
   expect(drawn[8]).toBe(` └${'─'.repeat(96)}┘`)
   expect(drawn[9]).toBe('')
 })
@@ -61,6 +61,12 @@ test('overview: the tiles, in one frame', () => {
 test('overview: tiles that do not fit are dropped from the end, never squeezed', () => {
   const narrow = draw(at('overview'), 44)
   expect(narrow[7]?.replace(/ +/g, ' ')).toBe(' │ session │ turns │ you waited │ away │')
+})
+
+test('overview: the Claude waited tile is the first to go, and pushes no other out', () => {
+  const labels = (columns: number) => draw(at('overview'), columns)[7]?.replace(/ +/g, ' ')
+  expect(labels(80)).toBe(' │ session │ turns │ you waited │ away │ slow calls │ stopped │ failed │')
+  expect(labels(100)).toBe(' │ session │ turns │ you waited │ away │ slow calls │ stopped │ failed │ Claude waited │')
 })
 
 test('overview: where the time went, as a bar the full width and a legend', () => {
@@ -83,7 +89,7 @@ test('overview: over their usual, longest turns, checks and what Claude was told
   expect(rowOf(drawn, '✗ npm test')).toBe('  ✗ npm test           failed 8m20s ago · not run since')
   expect(rowOf(drawn, '! bash tests/run.sh')).toBe('  ! bash tests/run.sh  passed 16m40s ago · 3 files changed since')
   expect(rowOf(drawn, '✓ shellcheck')).toBe('  ✓ shellcheck         passed 1m40s ago · nothing changed since')
-  expect(rowOf(drawn, 'stopped  That')).toBe('  22:28  stopped  That Bash call was stopped at its 2m00s limit (finishes in ~1m05s when it does).')
+  expect(rowOf(drawn, 'stopped   That')).toBe('  22:28  stopped   That Bash call was stopped at its 2m00s limit (finishes in ~1m05s when it does).')
 })
 
 test('overview: the marker walks the rows that open a turn, and o says which', () => {
@@ -113,7 +119,16 @@ test('turns, stacked: the list, then the marked turn with its calls in the order
     '  22:29:51      9s  ■ WebFetch  ✗ failed',
     '  22:31:10     30s  ■ Bash, several commands (subagent)',
   ])
-  expect(rowOf(drawn, 'thinking, writing')).toBe('            23m23s  ░ thinking, writing, calls under 5s')
+  expect(rowOf(drawn, 'thinking, writing')).toBe('            23m23s  ░ thinking, writing, waiting on you, calls under 5s')
+})
+
+test('turns: what the remainder can be wraps in a narrow detail, and nothing of it is cut', () => {
+  for (const columns of [102, 120, 50, 36]) {
+    const rest = paneLayout(data, at('turns', 1), columns, 60, clock).rows.map(r => r.segments.map(s => s.text).join(''))
+    const i = rest.findIndex(l => l.includes('░ thinking'))
+    const said = [rest[i]?.split('░')[1] ?? '', ...rest.slice(i + 1, i + 6)].join(' ').replace(/ +/g, ' ').trim()
+    expect([columns, said.startsWith('thinking, writing, waiting on you, calls under 5s')]).toEqual([columns, true])
+  }
 })
 
 test('turns, wide: the detail sits beside the list', () => {
@@ -166,9 +181,15 @@ test('told: newest first, long notes wrapped under themselves', () => {
   const drawn = draw(at('told'), 70)
   expect(rowOf(drawn, '── ⚑ Told Claude').includes('2 notes · newest first')).toBe(true)
   const from = drawn.findIndex(l => l.includes('22:28:20'))
-  expect(drawn[from]).toBe(' › 22:28:20  stopped  That Bash call was stopped at its 2m00s limit')
-  expect(drawn[from + 1]).toBe('                      (finishes in ~1m05s when it does).')
-  expect(drawn[from + 2]).toBe('   22:25:00  slow     That Bash call took 2m47s (usually 1m07s).')
+  expect(drawn[from]).toBe(' › 22:28:20  stopped   That Bash call was stopped at its 2m00s limit')
+  expect(drawn[from + 1]).toBe('                       (finishes in ~1m05s when it does).')
+  expect(drawn[from + 2]).toBe('   22:25:00  slow      That Bash call took 2m47s (usually 1m07s).')
+})
+
+test('told: the longest kind of note still stands apart from its text', () => {
+  const data = parsePane(JSON.stringify({ now: 1, project: null, session: null, calls: [], commands: [], told: [{ at: 1, kind: 'approvals', text: 'Asked for approval here.' }, { at: 0, kind: 'waited', text: 'That plan waited 20m00s.' }], history: [], settings: {} }))!
+  expect(lines(paneLayout(data, at('told'), 90, 30, clock)).some(l => l.includes('approvals Asked for'))).toBe(true)
+  expect(lines(paneLayout(data, at('told'), 90, 30, clock)).some(l => l.includes('waited    That plan'))).toBe(true)
 })
 
 test('history: by day, newest first, then by project', () => {
@@ -211,10 +232,16 @@ test('compact: a short room gets the title, the tabs, the body and the keys, wit
   expect(drawn.length).toBe(11)
   expect(said(drawn[0] ?? '')).toBe(' timestamps app 50m00s · turn 3 running 3m20s live r: reload')
   expect(drawn[1]).toBe('  Overview    Turns    Commands    Checks    Told Claude    History    Settings    Doctor')
-  expect(drawn[2]).toBe('  50m00s session · 3 turns · 35m00s you waited · 10m00s away · 7 slow calls · 1 stopped · 1 failed')
+  expect(drawn[2]).toBe('  50m00s session · 3 turns · 35m00s you waited · 10m00s away · 7 slow calls · 1 stopped · 1 failed · 7m11s Claude waited')
   expect(layout.rows[10]?.key).toBe('keys')
   expect(drawn.slice(2, 10).some(l => l === '')).toBe(false)
   expect(drawn.some(l => l.includes('┌'))).toBe(false)
+})
+
+test('compact: a figure that does not fit is left out whole, from the end', () => {
+  const figures = (columns: number) => paneLayout(data, at('overview'), columns, 11, clock).rows.find(r => r.key === 'figures')?.segments.map(s => s.text).join('')
+  expect(figures(110)).toBe('  50m00s session · 3 turns · 35m00s you waited · 10m00s away · 7 slow calls · 1 stopped · 1 failed')
+  expect(figures(80)).toBe('  50m00s session · 3 turns · 35m00s you waited · 10m00s away · 7 slow calls')
 })
 
 test('compact: j walks the rows, then goes on to the end of the page, and the keys say what is out of sight', () => {
@@ -355,4 +382,112 @@ test('the tab names close up, then shorten, before the row falls back to digits'
   expect(tabs(80)).toBe('  Overview  Turns  Commands  Checks  Told Claude  History  Settings  Doctor')
   expect(tabs(74)).toBe('  Overview  Turns  Commands  Checks  Told  History  Settings  Doctor')
   expect(tabs(40)).toBe('  1   2   3   4   5   6   7   8')
+})
+
+// The report with another claude_waited, or other approvals.
+const withWaited = (claude_waited: unknown) => parsePane(JSON.stringify({ ...REPORT, session: { ...REPORT.session, claude_waited } }))!
+const withApprovals = (approvals: unknown, more: object = {}) => parsePane(JSON.stringify({ ...REPORT, ...more, approvals }))!
+const block = (drawn: string[], title: string) => {
+  const from = drawn.findIndex(l => l.includes(title))
+  const rest = drawn.slice(from + 1)
+  const to = rest.findIndex(l => l.startsWith(' ── '))
+  return from < 0 ? [] : rest.slice(0, to < 0 ? rest.length : to).filter(l => l !== '' && !l.includes('j: ↓')).map(said)
+}
+
+test('overview: waiting on you, the kinds and the five labels with most time', () => {
+  const drawn = draw(at('overview'))
+  expect(said(rowOf(drawn, 'Waiting on you'))).toBe(' ─ ‖ Waiting on you ─ 7m11s Claude waited ─')
+  expect(block(drawn, 'Waiting on you')).toEqual([
+    ' questions 2m05s 2 asked',
+    ' plans 1m28s 1 asked',
+    ' approvals 3m56s 10 asked, 1 denied, 1 not measured',
+    ' git push 2m31s 3 times',
+    ' npm install 44s 2 times',
+    ' Edit 21s 2 times',
+    ' docker compose up 12s 1 time',
+    ' WebFetch 5s 1 time',
+    ' +1 more',
+  ])
+  // No bar: the rows are plain sums and may come to more than the tile.
+  expect(block(drawn, 'Waiting on you').some(l => /[━█░■]/.test(l))).toBe(false)
+  expect(paneLayout(data, at('overview'), 100, 60, clock).count).toBe(4)
+})
+
+test('overview: a kind never asked has no row, and one only unmeasured has no time', () => {
+  const none = { asked: 0, denied: 0, unmeasured: 0, secs: 0 }
+  const waited = withWaited({ ...REPORT.session.claude_waited, waited_secs: 0, kinds: { question: none, plan: { ...none, unmeasured: 2 }, approval: none }, labels: [] })
+  expect(block(lines(paneLayout(waited, at('overview'), 100, 60, clock)), 'Waiting on you')).toEqual([' plans - 2 not measured'])
+})
+
+test('overview: nothing asked is a zero tile and no block', () => {
+  const none = { asked: 0, denied: 0, unmeasured: 0, secs: 0 }
+  const quiet = withWaited({ ...REPORT.session.claude_waited, waited_secs: 0, kinds: { question: none, plan: none, approval: none }, labels: [] })
+  const layout = paneLayout(quiet, at('overview'), 100, 60, clock)
+  const figure = layout.rows.find(r => r.key === 'tiles-figures')?.segments.find(s => s.text.startsWith(' 0s'))
+  expect(figure?.color).toBe('success')
+  expect(lines(layout).some(l => l.includes('Claude waited'))).toBe(true)
+  expect(lines(layout).some(l => l.includes('Waiting on you'))).toBe(false)
+})
+
+test('overview: prompts that could not be measured are a dash, not zero', () => {
+  const none = { asked: 0, denied: 0, unmeasured: 0, secs: 0 }
+  const unmeasured = withWaited({ ...REPORT.session.claude_waited, waited_secs: 0, kinds: { question: none, plan: none, approval: { ...none, unmeasured: 2 } }, labels: [] })
+  const layout = paneLayout(unmeasured, at('overview'), 100, 60, clock)
+  const figures = layout.rows.find(r => r.key === 'tiles-figures')?.segments ?? []
+  const figure = figures[figures.length - 2]
+  expect([figure?.text.trim(), figure?.color]).toEqual(['-', undefined])
+  expect(said(rowOf(lines(layout), 'Waiting on you'))).toBe(' ─ ‖ Waiting on you ─ - Claude waited ─')
+})
+
+test('overview: waits not measured leave no tile and no block', () => {
+  const drawn = lines(paneLayout(withWaited(null), at('overview'), 100, 60, clock))
+  expect(drawn[7]?.replace(/ +/g, ' ')).toBe(' │ session │ turns │ you waited │ away │ slow calls │ stopped │ failed │')
+  expect(drawn.some(l => l.includes('Claude waited') || l.includes('Waiting on you'))).toBe(false)
+})
+
+test('commands: what was asked for approval, under the commands', () => {
+  const drawn = draw(at('commands'), 90)
+  expect(said(rowOf(drawn, '── ‖ Approvals'))).toBe(' ─ ‖ Approvals ─ 4 · most waiting first ─')
+  expect(block(drawn, '── ‖ Approvals')).toEqual([
+    ' asked for asked typical longest',
+    ' git push 14 38s 12m00s 1 denied',
+    ' npm install 9 26s 2m21s',
+    ' Edit 22 4s 1m01s 2 denied',
+    ' docker compose up 3 12s 33s',
+  ])
+  expect(paneLayout(data, at('commands'), 90, 60, clock).count).toBe(4)
+  expect(paneLayout(data, at('commands'), 160, 60, clock).count).toBe(4)
+})
+
+test('commands: no approvals, no block; approvals without a remembered command still show', () => {
+  const block_ = (d: typeof data) => lines(paneLayout(d, at('commands'), 90, 60, clock)).some(l => l.includes('Approvals'))
+  expect([block_(withApprovals([])), block_(withApprovals(REPORT.approvals, { commands: [] }))]).toEqual([false, true])
+})
+
+test('commands: ten approvals at most, the rest counted', () => {
+  const many = Array.from({ length: 13 }, (_, i) => ({ ...REPORT.approvals[0], label: `cmd ${i}` }))
+  const rows = block(lines(paneLayout(withApprovals(many), at('commands'), 90, 80, clock)), '── ‖ Approvals')
+  expect([rows.length, rows[rows.length - 1]]).toEqual([12, ' +3 more'])
+})
+
+test('long labels stay inside the pane, with their time and count still shown', () => {
+  const long = 'x'.repeat(60)
+  const report = {
+    ...REPORT,
+    session: { ...REPORT.session, claude_waited: { ...REPORT.session.claude_waited, labels: [{ label: long, secs: 151, asked: 3 }] } },
+    approvals: [{ ...REPORT.approvals[0], label: long }],
+  }
+  const longData = parsePane(JSON.stringify(report))!
+  for (const columns of [200, 120, 100, 80, 50]) {
+    for (const [tab, needle] of [['overview', '3 times'], ['commands', '12m00s']] as const) {
+      const drawn = lines(paneLayout(longData, at(tab), columns, 80, clock))
+      expect([tab, columns, drawn.every(l => cells(l) <= columns)]).toEqual([tab, columns, true])
+      expect([tab, columns, drawn.some(l => l.includes('xxx') && l.includes(needle))]).toEqual([tab, columns, true])
+    }
+  }
+})
+
+test('narrow: what was denied or not measured is wrapped or given room, not cut', () => {
+  expect(block(draw(at('overview'), 50), 'Waiting on you').slice(2, 4)).toEqual([' approvals 3m56s 10 asked, 1 denied,', ' 1 not measured'])
+  expect(block(draw(at('commands'), 50), '── ‖ Approvals')[1]).toBe(' git push 14 38s 12m00s 1 denied')
 })

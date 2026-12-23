@@ -12,6 +12,8 @@ session you are in, `--stats` for the ones already recorded.
 | How long have I waited in this session? | `--session` | Active session, including breaks |
 | Which turn took longest? | `--turns` | Individual turns in the active session |
 | How long does this command usually take? | `--commands` | Recorded runs in this project |
+| Which commands keep asking for approval, and how long did the answers take? | `--commands` | Prompts recorded in this project |
+| Where did the turn time go? | `--session` | Turns of the active session |
 | How long did I wait over the last seven days? | `--stats --since=7d` | Finished sessions in the last seven days |
 
 The examples use the plugin root provided to Claude Code hooks. In a checkout
@@ -27,19 +29,24 @@ bash "$CLAUDE_PLUGIN_ROOT/hooks/scripts/setup.sh" --stats
 ```
 
 <p align="center">
-  <img src="../assets/stats.webp" alt="Totals across recorded sessions" width="660">
+  <img src="../assets/stats.webp" alt="Totals across recorded sessions, with how long Claude waited by kind of prompt" width="660">
 </p>
 
 By default, the plugin appends each finished session to
 `~/.claude/claude-timestamp-history.tsv`. It keeps the latest 200 sessions.
 Change `HISTORY_LIMIT` to keep a different number.
 
-The file holds timings only: five numbers and a date per session. The date is
+The file holds timings only: five numbers and a date per session, plus the
+optional columns below. The date is
 in whatever timezone you pinned, the same one the markers use, so a session you
 watched happen on the 22nd is recorded on the 22nd. No message text, no tool
 arguments, and no paths. With `PROJECTS=on` each row also carries the project's
 directory name, never the path above it, and with `TOOL_TIMING=on` a list of
-which tools took how long. Switch the record off entirely with `HISTORY=off`.
+which tools took how long. With `WAIT_TIMING=on`, the default, a session with a
+measured wait also carries a ninth column: the seconds and the number of prompts
+for each kind, approval, question and plan. An older version of the plugin
+counts rows with nine columns as unreadable, which matters only if you
+downgrade. Switch the record off entirely with `HISTORY=off`.
 
 With those two settings on, the same file answers which project took the week
 and which tool took the waiting:
@@ -48,6 +55,11 @@ and which tool took the waiting:
 bash "$CLAUDE_PLUGIN_ROOT/hooks/scripts/setup.sh" --stats --since=7d
 bash "$CLAUDE_PLUGIN_ROOT/hooks/scripts/setup.sh" --stats --project=timestamps
 ```
+
+`--stats` also shows `Claude waited`: how long Claude waited for you, split into
+questions, plans and approvals, with the number of prompts answered or denied. A denied prompt is one you refused.
+It adds up the sessions that recorded it, subagent prompts included, and follows
+`--since` and `--project`.
 
 ## Current session and turns
 
@@ -68,6 +80,91 @@ read.
 bash "$CLAUDE_PLUGIN_ROOT/hooks/scripts/setup.sh" --turns
 bash "$CLAUDE_PLUGIN_ROOT/hooks/scripts/setup.sh" --session --json
 ```
+
+## Time Claude waited on you
+
+In Claude Code, the plugin times how long each approval, question and plan
+prompt stays open. In `--session`, `you waited` is the time you waited for
+replies. The lines under `turn time` are the other direction:
+
+| Line | What it counts |
+| --- | --- |
+| `turn time` | Closed turns plus the one still running, so it can differ from `you waited`, which covers closed turns |
+| `tools running` | The time at least one call of the main conversation was running and no prompt was open. Needs `TOOL_TIMING=on` |
+| `waited on you` | The time at least one prompt of the main conversation was open during a turn, also if a tool was running then |
+| `questions`, `plans`, `approvals` | Each kind's prompts added up, with how many were asked, denied and not measured. Under `approvals`, the five commands or tools with the most time |
+| `everything else` | The rest of the turn time: the model, hooks and auto-mode checks, and whatever is not shown apart |
+| `subagent prompts` | Prompts raised inside subagents, outside the split |
+
+<p align="center">
+  <img src="../assets/session-report.webp" alt="The live report for a session, with turn time split into tools running, waiting on you and everything else" width="660">
+</p>
+
+The kind and command rows are plain sums, so prompts that overlapped can add up
+to more than `waited on you`. Tool time from before you switched `TOOL_TIMING`
+on lands under `everything else`. A line with nothing to show is left out, and
+the breakdown appears once a prompt was recorded or `TOOL_TIMING` is on.
+`--session --json` carries the same figures as `claude_waited`, which is `null`
+with `WAIT_TIMING=off` and in Codex.
+
+`--commands` adds an `approvals` table for the project: per command or tool, how
+often it was asked and denied, the typical and longest wait, and when it last
+asked, most time first. Prompts that were not measured are left out of it.
+`--project=all` covers every project, and `--json` gives the table as
+`approvals`.
+
+### What is not measured
+
+These are counted as not measured, without a time:
+
+- a refused prompt inside a subagent, counted when the session ends;
+- "No" with a typed explanation, after which Claude goes on in the same turn;
+- any refusal before Claude Code 2.1.335;
+- a prompt still open when its turn or the session ends;
+- an older prompt still open when you refuse a newer one, or when the same call
+  asks again;
+- a prompt whose call reports no duration.
+
+The opposite can happen too, though rarely. After "No" with a typed explanation,
+if Claude runs the identical call later in the same turn and it does not ask,
+the time in between is recorded as a wait.
+
+Network prompts of sandboxed commands are not seen at all, and neither is
+anything in Codex. Waits under one second are left out, counts included. On bash
+older than 5, the macOS default, waits are accurate to about a second.
+
+### The waits file
+
+Waits are kept in `~/.claude/claude-timestamp-waits.tsv`, one tab-separated line
+per prompt, for prompts raised inside a project:
+
+| Column | What it holds |
+| --- | --- |
+| 1 | When the wait ended or was given up on, in seconds since 1970 |
+| 2 | The project's name |
+| 3 | `approval`, `question` or `plan` |
+| 4 | The command's short name, as in the command memory, or `Bash (other)`; for any other tool, its name |
+| 5 | The wait in milliseconds, or `-` when not measured |
+| 6 | `answered`, `denied` or `unmeasured` |
+
+It never holds question text, answers or full command lines. A short secret
+typed as a bare argument can end up in a command's short name, as in the
+[command memory](#command-memory). The project's name is stored here even with
+`PROJECTS=off`.
+
+When a session ends, lines older than 90 days are dropped and at most 5,000 are
+kept, of which at most 1,000 not measured. Delete the file to forget them all:
+
+```bash
+rm ~/.claude/claude-timestamp-waits.tsv
+```
+
+The totals per kind of finished sessions stay in the history file,
+`~/.claude/claude-timestamp-history.tsv`.
+
+`WAIT_TIMING=off` stops the measuring. What was already recorded stays, and
+`--commands` and `--stats` still show it; `--stats` reads it from the history
+file.
 
 ## The pane
 
@@ -113,7 +210,3 @@ corrected, so it is not carried over; its file,
 bash "$CLAUDE_PLUGIN_ROOT/hooks/scripts/setup.sh" --commands
 bash "$CLAUDE_PLUGIN_ROOT/hooks/scripts/setup.sh" --commands --project=all
 ```
-
-<p align="center">
-  <img src="../assets/session-report.webp" alt="The live report for the session in progress" width="660">
-</p>

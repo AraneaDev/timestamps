@@ -117,6 +117,7 @@ fresh() {
   ct_state_ready
   rm -f "$CLAUDE_TIMESTAMP_HISTORY"
   rm -f "$CLAUDE_TIMESTAMP_COMMANDS"
+  rm -f "$CLAUDE_TIMESTAMP_WAITS"
   if [ "$#" -gt 0 ]; then
     printf '%s\n' "$@" > "$CLAUDE_TIMESTAMP_CONFIG"
   else
@@ -154,6 +155,7 @@ mkdir -p "$TMPDIR"
 export CLAUDE_TIMESTAMP_CONFIG="$WORK/config.conf"
 export CLAUDE_TIMESTAMP_HISTORY="$WORK/history.tsv"
 export CLAUDE_TIMESTAMP_COMMANDS="$WORK/commands.tsv"
+export CLAUDE_TIMESTAMP_WAITS="$WORK/waits.tsv"
 export CLAUDE_TIMESTAMP_FACTS="$WORK/facts.json"
 export CLAUDE_TIMESTAMP_DRAWN="$WORK/drawn"
 # Claude Code's own directory: session start reads its installed-plugin list,
@@ -162,6 +164,7 @@ export CLAUDE_CONFIG_DIR="$WORK/claude-home"
 
 source "$SCRIPTS/lib/config.sh"
 source "$SCRIPTS/lib/state.sh"
+source "$SCRIPTS/lib/waits.sh"
 
 echo
 echo "config parsing"
@@ -1459,7 +1462,7 @@ is "a rejected format cannot smuggle a second setting into the file" "on" "$CT_E
 # to be wrong, so flag twenty-one is covered the day it is added.
 fresh 'ENABLED=on'
 flag_table="$(sed -n '/^CT_FLAG_TABLE="$/,/^"$/p' "$SCRIPTS/setup.sh" | sed '1d;$d')"
-is "every setting has a flag in the table" "23" \
+is "every setting has a flag in the table" "26" \
   "$(printf '%s\n' "$flag_table" | grep -c '^[a-z]')"
 # shellcheck disable=SC2034  # t_rest is read to consume the rest of the row
 while read -r t_flag t_rest; do
@@ -3242,6 +3245,13 @@ contains "stats totals the turns"       "turns           21" "$out"
 contains "stats names the longest"      "2026-08-12"         "$out"
 contains "stats reports the range"      "recorded from"      "$out"
 contains "stats counts failures"        "failed tools    1"  "$out"
+contains "stats: your waiting is named as in --session" "
+  you waited      15m00s  (25% of it)
+" "$out"
+printf '2026-08-11T09:00:00\t0\t1\t0\t0\t0\n' > "$CLAUDE_TIMESTAMP_HISTORY"
+contains "stats: the same name when no time passed" "
+  you waited      0s
+" "$(bash "$SCRIPTS/setup.sh" --stats)"
 
 # A damaged history row must be reported, not silently shifted into the
 # wrong columns.
@@ -3327,8 +3337,8 @@ refutes  "reader: and calls neither one damaged" grep -q "unreadable" <<< "$out"
 printf '2026-09-01T10:00:00\t3600\t10\t600\t0\n' > "$CLAUDE_TIMESTAMP_HISTORY"
 contains "reader: five fields is still damage" "unreadable" "$(sw)"
 
-printf '2026-09-01T10:00:00\t3600\t10\t600\t0\t0\ta\tb\tc\n' > "$CLAUDE_TIMESTAMP_HISTORY"
-contains "reader: nine fields is damage" "unreadable" "$(sw)"
+printf '2026-09-01T10:00:00\t3600\t10\t600\t0\t0\ta\tb\tc\td\n' > "$CLAUDE_TIMESTAMP_HISTORY"
+contains "reader: ten fields is damage" "unreadable" "$(sw)"
 
 printf '2026-09-01T10:00:00\t3600\tten\t600\t0\t0\n' > "$CLAUDE_TIMESTAMP_HISTORY"
 contains "reader: a non-numeric timing field is damage the count alone missed" \
@@ -3424,14 +3434,14 @@ refutes  "sections: and does not mark the row unreadable" grep -q "unreadable" <
 contains "sections: the usable tool entry survives"       "1m40s" "$out"
 refutes  "sections: the damaged ones do not appear"       grep -q "broken" <<< "$out"
 
-# A row with a 9th field is damaged by the shared validity guard -- reported
+# A row with a 10th field is damaged by the shared validity guard -- reported
 # as unreadable by the totals above -- and must be excluded by BOTH
 # breakdowns below it, not just the by-project one. The slowest-tools pass
 # had its own upper bound missing, which let a malformed row's tool data
 # leak into that table while the same row was being counted as unreadable.
 {
   printf '2026-09-01T10:00:00\t3600\t10\t600\t0\t0\tgamma\tWrite:20:2\n'
-  printf '2026-09-02T10:00:00\t1800\t5\t300\t0\t0\tdelta\tEdit:30:4\textra\n'
+  printf '2026-09-02T10:00:00\t1800\t5\t300\t0\t0\tdelta\tEdit:30:4\t-\textra\n'
 } > "$CLAUDE_TIMESTAMP_HISTORY"
 out="$(bash "$SCRIPTS/setup.sh" --stats 2>&1)"
 contains "sections: an over-long row is counted as unreadable" "1 unreadable" "$out"
@@ -4311,6 +4321,9 @@ out="$(bash "$SCRIPTS/setup.sh" --doctor)"
 contains "doctor reports jq"           "jq" "$out"
 contains "doctor reports the platform" "uname" "$out"
 contains "doctor renders a preview"    "Preview" "$out"
+contains "doctor reports the wait timing"   "  wait timing     on" "$out"
+contains "doctor reports the approval note" "  approval note   on" "$out"
+contains "doctor reports the long wait note" "  long wait note  after 900s" "$out"
 contains "doctor reports no problems on a healthy setup" "No problems found" "$out"
 asserts "doctor exits zero when healthy" bash "$SCRIPTS/setup.sh" --doctor
 
@@ -5353,7 +5366,7 @@ is "turn close: and the close does not recreate it" "0" \
 is "turn close: an unusable id does not abort an errexit hook" "ok" \
   "$(env bash -c '
        set -euo pipefail
-       . "$1/lib/config.sh"; . "$1/lib/state.sh"
+       . "$1/lib/config.sh"; . "$1/lib/state.sh"; . "$1/lib/waits.sh"
        ct_turn_close "" 1
        ct_turn_close "///" 1
        echo ok
@@ -5362,7 +5375,7 @@ is "turn close: an unusable id does not abort an errexit hook" "ok" \
 is "turn close: nor does a session with nothing to close" "ok" \
   "$(env bash -c '
        set -euo pipefail
-       . "$1/lib/config.sh"; . "$1/lib/state.sh"
+       . "$1/lib/config.sh"; . "$1/lib/state.sh"; . "$1/lib/waits.sh"
        ct_turn_close "tc-errexit" 1
        echo ok
      ' _ "$SCRIPTS" 2>/dev/null)"
@@ -6583,7 +6596,7 @@ is "configure skill: named after its directory" "settings" "$(sed -n 's/^name: /
 asserts "command: /timestamps:configure ships" test -r "$ROOT/commands/configure.md"
 asserts "command: no /timestamps:timestamps beside it" test ! -e "$ROOT/commands/timestamps.md"
 asserts "skill: the script it runs is where it says" test -r "$ROOT/skills/time-awareness/../../hooks/scripts/setup.sh"
-for ta_quote in "Turn running" "That Bash call took" "Previous session in this project ended" "Resuming this conversation" "Conversation compacted" "Usually slow in this project" "(usually"; do
+for ta_quote in "Turn running" "That Bash call took" "Previous session in this project ended" "Resuming this conversation" "Conversation compacted" "Usually slow in this project" "(usually" "Asked for approval here" "for an answer." "for approval." "claude_waited"; do
   contains "skill: explains '$ta_quote'" "$ta_quote" "$(cat "$ta_skill" 2>/dev/null)"
 done
 lacks "skill: no em dashes" "—" "$(cat "$ta_skill" 2>/dev/null)"
@@ -6601,7 +6614,7 @@ if command -v jq >/dev/null 2>&1; then
   contains "pointer: mentions usually slow commands" "usually slow commands" "$(ss_ctx "$(ss_run)")"
   # With every note off there is nothing to report, so the pointer keeps only
   # the part that is still true.
-  fresh 'HEARTBEAT_AFTER=0' 'SLOW_TOOL_AFTER=0' 'RESUME_NOTE=off'
+  fresh 'HEARTBEAT_AFTER=0' 'SLOW_TOOL_AFTER=0' 'RESUME_NOTE=off' 'APPROVAL_NOTE=off' 'LONG_WAIT_AFTER=0'
   is "pointer: with every note off it only offers session history" \
     "The timestamps:time-awareness skill can query session history." "$(ss_ctx "$(ss_run)")"
 else
@@ -6654,7 +6667,7 @@ if command -v jq >/dev/null 2>&1; then
   printf '{"session_id":"tlh"}' | bash "$SCRIPTS/user-prompt-submit.sh" >/dev/null
   is "timeline hooks: a turn the next prompt reconciles is interrupted" "interrupted" \
     "$(sed -n 2p "$(ct_state_file tlh).turnlog" | cut -f9)"
-  printf '{"session_id":"tlh","hook_event_name":"Interrupt"}' | bash "$SCRIPTS/stop.sh"
+  printf '{"session_id":"tlh","hook_event_name":"Interrupt"}' | CT_CLIENT=codex bash "$SCRIPTS/stop.sh"
   is "timeline hooks: Codex's Interrupt closes as interrupted" "interrupted" \
     "$(sed -n 3p "$(ct_state_file tlh).turnlog" | cut -f9)"
   printf '{"session_id":"tlh"}' | bash "$SCRIPTS/session-end.sh" >/dev/null
@@ -6687,7 +6700,7 @@ if command -v jq >/dev/null 2>&1; then
   is "session json: turn count" "2" "$(printf '%s' "$sj" | jq '.turn_count')"
   is "session json: carries the turns" "2" "$(printf '%s' "$sj" | jq '.turns | length')"
   contains "session json: waiting agrees with the plain report" \
-    "waiting         $(ct_format_duration "$(printf '%s' "$sj" | jq '.waiting')")" "$(tr_run --session)"
+    "you waited      $(ct_format_duration "$(printf '%s' "$sj" | jq '.waiting')")" "$(tr_run --session)"
 
   # A half-written last line is an append cut short; it is skipped, not parsed.
   printf '3\t17\n4\t1\t2\t1\t-\t-\t-\t0\tsto\n' >> "$(ct_state_file tr).turnlog"
@@ -7443,6 +7456,701 @@ refutes "check setting: a value that is not on or off is refused" bash "$SCRIPTS
 fresh
 
 echo
+echo "waits: the settings"
+
+fresh
+ct_load_config
+is "wait settings: the defaults" "on|on|900" "$CT_WAIT_TIMING|$CT_APPROVAL_NOTE|$CT_LONG_WAIT_AFTER"
+fresh 'WAIT_TIMING=maybe' 'LONG_WAIT_AFTER=x'
+is "wait settings: a bad value falls back" "on|900" "$CT_WAIT_TIMING|$CT_LONG_WAIT_AFTER"
+contains "wait settings: WAIT_TIMING is named" "WAIT_TIMING=maybe is not valid, using on" "$CT_CONFIG_PROBLEMS"
+contains "wait settings: LONG_WAIT_AFTER is named" "LONG_WAIT_AFTER=x is not valid, using 900" "$CT_CONFIG_PROBLEMS"
+fresh
+bash "$SCRIPTS/setup.sh" --wait-timing=off >/dev/null 2>&1
+bash "$SCRIPTS/setup.sh" --approval-note=off >/dev/null 2>&1
+bash "$SCRIPTS/setup.sh" --long-wait-after=30 >/dev/null 2>&1
+ct_load_config
+is "wait settings: the flags write them" "off|off|30" "$CT_WAIT_TIMING|$CT_APPROVAL_NOTE|$CT_LONG_WAIT_AFTER"
+wt_show="$(bash "$SCRIPTS/setup.sh" --show)"
+contains "wait settings: --show lists wait timing" "Wait timing     off" "$wt_show"
+contains "wait settings: --show lists the approval note" "Approval note   off" "$wt_show"
+contains "wait settings: --show lists the long wait" "Long wait after 30 s" "$wt_show"
+refutes "wait settings: --wait-timing=maybe is refused" bash "$SCRIPTS/setup.sh" --wait-timing=maybe
+refutes "wait settings: --approval-note=maybe is refused" bash "$SCRIPTS/setup.sh" --approval-note=maybe
+refutes "wait settings: --long-wait-after=x is refused" bash "$SCRIPTS/setup.sh" --long-wait-after=x
+
+if command -v jq >/dev/null 2>&1; then
+  # What a prompt stages for the hooks: "waittiming|longwait".
+  wt_staged() {
+    fresh "$@"
+    printf '{"session_id":"wt","cwd":"%s"}' "$WORK" | bash "$SCRIPTS/user-prompt-submit.sh" >/dev/null
+    printf '%s|%s' "$(ct_read_flag wt waittiming)" "$(ct_read_flag wt longwait)"
+  }
+  is "wait flags: on by default" "on|900" "$(wt_staged)"
+  is "wait flags: the threshold as configured" "on|30" "$(wt_staged 'LONG_WAIT_AFTER=30')"
+  is "wait flags: INJECT_CONTEXT=false keeps the timing, not the note" "on|0" "$(wt_staged 'INJECT_CONTEXT=false')"
+  is "wait flags: WAIT_TIMING=off" "off|0" "$(wt_staged 'WAIT_TIMING=off')"
+  is "wait flags: ENABLED=off" "off|0" "$(wt_staged 'ENABLED=off')"
+  # An open prompt wakes the tool hook by itself, so the setting does not.
+  wt_staged 'TOOL_TIMING=off' 'HEARTBEAT_AFTER=0' 'SLOW_TOOL_AFTER=0' 'COMMAND_MEMORY=off' 'CHECK_NOTE=off' >/dev/null
+  refutes "wait flags: WAIT_TIMING alone leaves the tool hook asleep" test -e "$(ct_state_file wt).timing-on"
+else
+  skip "wait flags" "jq is not installed"
+fi
+fresh
+
+echo
+echo "waits: timing a prompt"
+
+is "wait clock: a decimal comma still parses" "1797970670419" \
+  "$(unset EPOCHREALTIME; EPOCHREALTIME='1797970670,419000'; ct_epoch_ms_var; printf '%s' "$_CT_NOW_MS")"
+is_near "wait clock: without EPOCHREALTIME it is whole seconds" "$(date +%s)000" \
+  "$(unset EPOCHREALTIME; ct_epoch_ms_var; printf '%s' "$_CT_NOW_MS")" 2000
+is "wait path: the default file" "/h/.claude/claude-timestamp-waits.tsv" \
+  "$(unset CLAUDE_TIMESTAMP_WAITS; HOME=/h; ct_waits_path_var; printf '%s' "$_CT_WAITS_PATH")"
+
+if command -v jq >/dev/null 2>&1; then
+  mkdir -p "$WORK/proj-w"
+  # A session with the given settings, its turn opened 90 seconds ago: an
+  # interrupt in a turn's first second is left to the next prompt.
+  aw_start() {
+    fresh "$@"
+    aw_prompt aw
+    aw_older 90
+  }
+  # Move the start of the open turn back by $1 seconds.
+  aw_older() {
+    local f
+    f="$(ct_state_file aw)"
+    [ ! -e "$f" ] || printf '%s' "$(( $(cat "$f") - $1 ))" > "$f"
+  }
+  aw_prompt() {
+    printf '{"session_id":"%s","cwd":"%s"}' "$1" "$WORK/proj-w" | bash "$SCRIPTS/user-prompt-submit.sh" >/dev/null
+  }
+  # The prompt opens. $1 tool, $2 its input as JSON, $3 extra top-level fields.
+  # The hook may never answer a prompt for the person, so every case checks it
+  # printed nothing.
+  aw_ask() {
+    local out
+    out="$(jq -cn --arg t "$1" --argjson i "$2" --argjson top "${3:-null}" --arg cwd "$WORK/proj-w" \
+      '{session_id: "aw", cwd: $cwd, hook_event_name: "PermissionRequest", tool_name: $t, tool_input: $i} + ($top // {})' \
+      | bash "$SCRIPTS/permission-request.sh")"
+    is "wait: the prompt hook prints nothing" "" "$out"
+  }
+  # The call finishes. $1 tool, $2 input, $3 duration_ms, $4 extra fields.
+  aw_done() {
+    jq -cn --arg t "$1" --argjson i "$2" --argjson ms "$3" --argjson top "${4:-null}" --arg cwd "$WORK/proj-w" \
+      '{session_id: "aw", cwd: $cwd, hook_event_name: "PostToolUse", tool_name: $t, tool_input: $i, duration_ms: $ms} + ($top // {})
+       | if .duration_ms == null then del(.duration_ms) else . end' \
+      | bash "$SCRIPTS/post-tool-use.sh" >/dev/null
+  }
+  # Move the opening of every open marker back by $1 seconds; negative is ahead.
+  aw_back() {
+    local f opened rest
+    for f in "$(ct_state_dir)"/*.ask-*; do
+      [ -e "$f" ] || continue
+      IFS=$'\t' read -r opened rest < "$f"
+      printf '%s\t%s\n' "$(( opened - $1 * 1000 ))" "$rest" > "$f"
+    done
+  }
+  aw_open() {
+    local f n=0
+    for f in "$(ct_state_dir)"/*.ask-*; do [ -e "$f" ] && n=$((n + 1)); done
+    printf '%s' "$n"
+  }
+  # The session list as "kind|label|outcome|subagent", one line a wait.
+  aw_list() { awk -F '\t' 'NF == 6 { print $3 "|" $4 "|" $5 "|" $6 }' "$(ct_state_file aw).waits" 2>/dev/null; }
+  aw_secs() { awk -F '\t' 'NF == 6 { printf "%d", ($2 - $1) / 1000 }' "$(ct_state_file aw).waits" 2>/dev/null; }
+  aw_tsv() { awk -F '\t' 'NF == 6 { print $2 "|" $3 "|" $4 "|" $6 }' "$CLAUDE_TIMESTAMP_WAITS" 2>/dev/null; }
+
+  aw_push='{"command":"git push origin main"}'
+
+  aw_start
+  aw_ask Bash "$aw_push"
+  is "wait: a prompt leaves one marker" "1" "$(aw_open)"
+  aw_back 60
+  aw_done Bash "$aw_push" 4000
+  is "wait: an approved call is listed" "approval|git push origin|answered|0" "$(aw_list)"
+  is_near "wait: the call's own time is not in it" 56 "$(aw_secs)"
+  is "wait: and written to the file" "proj-w|approval|git push origin|answered" "$(aw_tsv)"
+  is_near "wait: the file has it in ms" 56000 "$(cut -f5 "$CLAUDE_TIMESTAMP_WAITS")" 2000
+  is_near "wait: the file has when" "$(date +%s)" "$(cut -f1 "$CLAUDE_TIMESTAMP_WAITS")" 7
+  is "wait: the marker is gone" "0" "$(aw_open)"
+  aw_done Bash "$aw_push" 4000
+  is "wait: a marker is claimed once" "1" "$(aw_list | wc -l | tr -d ' ')"
+
+  aw_start
+  aw_ask Bash "$aw_push"
+  aw_back 60
+  aw_done Bash "$aw_push" 4000 '{"hook_event_name":"PostToolUseFailure","error":"Exit code 1"}'
+  is "wait: a failed call counts too" "approval|git push origin|answered|0" "$(aw_list)"
+  is_near "wait: with the same time" 56 "$(aw_secs)"
+
+  aw_start
+  aw_ask AskUserQuestion '{"questions":[{"question":"Zebra or okapi?","options":["Zebra","Okapi"]}]}'
+  aw_back 30
+  aw_done AskUserQuestion '{"questions":[{"question":"Zebra or okapi?","options":["Zebra","Okapi"]}],"answers":{"Zebra or okapi?":"Okapi"}}' 0
+  is "wait: a question matches though its input gained answers" "question|AskUserQuestion|answered|0" "$(aw_list)"
+  is "wait: no question or answer text is kept" "" "$(grep -rilE 'zebra|okapi' "$(ct_state_dir)" "$CLAUDE_TIMESTAMP_WAITS")"
+
+  aw_start
+  aw_ask ExitPlanMode '{"plan":"Paint the wombat"}'
+  aw_back 30
+  aw_done ExitPlanMode '{}' 0
+  is "wait: a plan matches though its input is gone" "plan|ExitPlanMode|answered|0" "$(aw_list)"
+
+  aw_start
+  aw_ask Bash '{"command":"npm test","timeout":120000}'
+  aw_back 30
+  aw_done Bash '{"command":"npm test","timeout":300000}' 1000
+  is "wait: a raised timeout does not break the match" "approval|npm test|answered|0" "$(aw_list)"
+
+  aw_start
+  aw_ask Write '{"file_path":"/x/wombat.txt","content":"a\nb"}'
+  aw_back 30
+  aw_done Write '{"content":"a\nb","file_path":"/x/wombat.txt"}' 5
+  is "wait: key order does not break the match" "approval|Write|answered|0" "$(aw_list)"
+
+  aw_start
+  aw_chain='{"command":"make wombat && make okapi\necho zebra"}'
+  aw_ask Bash "$aw_chain"
+  is "wait: an open marker holds no command text" "" "$(grep -rlE 'wombat|okapi|zebra' "$(ct_state_dir)")"
+  aw_back 30
+  aw_done Bash "$aw_chain" 1000
+  is "wait: a chain has no key" "approval|Bash (other)|answered|0" "$(aw_list)"
+  is "wait: no command text is kept" "" "$(grep -rlE 'wombat|okapi|zebra' "$(ct_state_dir)" "$CLAUDE_TIMESTAMP_WAITS")"
+
+  aw_start
+  aw_ask Bash "$aw_push"
+  aw_back 5
+  aw_done Bash "$aw_push" 60000
+  is "wait: under a second is no wait" "0||" "$(aw_open)|$(aw_list)|$(aw_tsv)"
+
+  aw_start
+  aw_ask Bash "$aw_push"
+  aw_back 60
+  aw_done Bash "$aw_push" null
+  is "wait: without duration_ms it is counted, not guessed" "approval|git push origin|unmeasured|0" "$(aw_list)"
+  is "wait: unmeasured has no end" "-" "$(cut -f2 "$(ct_state_file aw).waits")"
+  is "wait: unmeasured has no ms" "-|unmeasured" "$(cut -f5,6 "$CLAUDE_TIMESTAMP_WAITS" | tr '\t' '|')"
+
+  aw_start
+  aw_ask Bash "$aw_push"
+  aw_back 60
+  aw_done Bash '{"command":"git status"}' 100
+  is "wait: another call does not claim a refused one" "1||" "$(aw_open)|$(aw_list)|$(aw_tsv)"
+
+  aw_start
+  aw_ask Bash "$aw_push"
+  aw_back 600
+  aw_ask Bash "$aw_push"
+  is "wait: asked again, the first ends unmeasured" "1|approval|git push origin|unmeasured|0" "$(aw_open)|$(aw_list)"
+  aw_back 30
+  aw_done Bash "$aw_push" 1000
+  is "wait: and the second is answered" "approval|git push origin|answered|0" "$(aw_list | tail -1)"
+  is_near "wait: with its own time" 29000 "$(tail -1 "$CLAUDE_TIMESTAMP_WAITS" | cut -f5)" 2000
+
+  aw_start
+  aw_prompt aw2
+  aw_ask Bash "$aw_push"
+  aw_ask Bash "$aw_push" '{"session_id":"aw2"}'
+  aw_back 60
+  aw_done Bash "$aw_push" 1000 '{"session_id":"aw2"}'
+  is "wait: another session's marker is left alone" "1|yes|" \
+    "$(aw_open)|$(ct_ask_pending aw && echo yes)|$(aw_list)"
+  is "wait: that session has its own" "1" "$(wc -l < "$(ct_state_file aw2).waits" | tr -d ' ')"
+
+  aw_start
+  aw_ask Bash "$aw_push"
+  aw_back -600
+  aw_done Bash "$aw_push" 1000
+  is "wait: a clock set back gives no negative wait" "0||" "$(aw_open)|$(aw_list)|$(aw_tsv)"
+
+  aw_start
+  aw_ask Bash "$aw_push" '{"agent_id":"a1"}'
+  aw_back 60
+  aw_done Bash "$aw_push" 1000
+  is "wait: a subagent's marker is not the main conversation's" "1|" "$(aw_open)|$(aw_list)"
+  aw_done Bash "$aw_push" 1000 '{"agent_id":"a1"}'
+  is "wait: the subagent claims it" "0|approval|git push origin|answered|1" "$(aw_open)|$(aw_list)"
+
+  for aw_off in WAIT_TIMING=off ENABLED=off; do
+    aw_start "$aw_off"
+    aw_ask Bash "$aw_push"
+    is "wait: $aw_off leaves no marker" "0" "$(aw_open)"
+    # No prompt staged an answer yet, so the hook reads the config itself.
+    fresh "$aw_off"
+    aw_ask Bash "$aw_push"
+    is "wait: $aw_off holds before the first prompt" "0" "$(aw_open)"
+  done
+  fresh
+  aw_ask Bash "$aw_push"
+  is "wait: on by default before the first prompt" "1" "$(aw_open)"
+  aw_back 60
+  aw_done Bash "$aw_push" 1000
+  is "wait: without a project only the session list has it" "approval|git push origin|answered|0|" "$(aw_list)|$(aw_tsv)"
+
+  aw_start
+  aw_ask Bash "$aw_push"
+  aw_back 60
+  ct_stage_flag aw waittiming off
+  aw_done Bash "$aw_push" 1000
+  is "wait: switched off meanwhile, the marker stays" "1|" "$(aw_open)|$(aw_list)"
+
+  # A jq that only leaves a trace shows whether a call got past the gate.
+  mkdir -p "$WORK/aw-bin"
+  printf '#!/bin/sh\n: > "%s/aw-jq"\nexit 1\n' "$WORK" > "$WORK/aw-bin/jq"
+  chmod +x "$WORK/aw-bin/jq"
+  aw_woke() {
+    rm -f "$WORK/aw-jq"
+    printf '{"session_id":"aw"}' | PATH="$WORK/aw-bin:$PATH" bash "$SCRIPTS/post-tool-use.sh" >/dev/null 2>&1
+    if [ -e "$WORK/aw-jq" ]; then printf 'awake'; else printf 'asleep'; fi
+  }
+  aw_quiet=(TOOL_TIMING=off HEARTBEAT_AFTER=0 SLOW_TOOL_AFTER=0 COMMAND_MEMORY=off CHECK_NOTE=off)
+  aw_start "${aw_quiet[@]}"
+  is "wait gate: no marker, no jq" "asleep" "$(aw_woke)"
+  aw_ask Bash "$aw_push"
+  is "wait gate: a fresh marker wakes the hook" "awake" "$(aw_woke)"
+  touch -t 202001010000 "$(ct_state_dir)"/*.ask-*
+  is "wait gate: one older than three days does not" "asleep" "$(aw_woke)"
+
+  aw_start "${aw_quiet[@]}"
+  aw_ask Bash "$aw_push"
+  aw_back 60
+  aw_done Bash "$aw_push" 4000
+  is "wait: measured with every per-call setting off" "approval|git push origin|answered|0" "$(aw_list)"
+  is "wait: and nothing else is recorded" "" \
+    "$(cat "$(ct_state_file aw).tools" "$(ct_state_file aw).turntools" "$CLAUDE_TIMESTAMP_COMMANDS" 2>/dev/null)"
+
+  # The prompts no call comes back for. $1 event, $2 reason
+  aw_event() {
+    printf '{"session_id":"aw","cwd":"%s","hook_event_name":"%s","reason":"%s"}' "$WORK/proj-w" "$1" "${2:-}" \
+      | bash "$SCRIPTS/stop.sh"
+  }
+  aw_end() {
+    printf '{"session_id":"aw","cwd":"%s"}' "$WORK/proj-w" | bash "$SCRIPTS/session-end.sh" >/dev/null
+  }
+  # The closed turns as their "how", and the file as "label|outcome".
+  aw_turns() { cut -f9 "$(ct_state_file aw).turnlog" 2>/dev/null | tr '\n' ' '; }
+  aw_rows() { awk -F '\t' 'NF == 6 { print $4 "|" $6 }' "$CLAUDE_TIMESTAMP_WAITS" 2>/dev/null | sort | tr '\n' ' '; }
+
+  aw_start
+  aw_ask Bash "$aw_push"
+  aw_back 60
+  aw_event Interrupt permission_denied
+  is "wait refused: recorded as denied" "approval|git push origin|denied|0" "$(aw_list)"
+  is_near "wait refused: with its time" 60 "$(aw_secs)"
+  is "wait refused: and written to the file" "proj-w|approval|git push origin|denied" "$(aw_tsv)"
+  is "wait refused: the marker is gone" "0" "$(aw_open)"
+  is "wait refused: the turn closes as interrupted" "interrupted " "$(aw_turns)"
+  aw_closed="$(cat "$(ct_state_file aw).turnlog" "$(ct_state_file aw).closed" "$(ct_state_file aw).waits")"
+  aw_event Stop
+  is "wait refused: a later Stop changes nothing" "$aw_closed" \
+    "$(cat "$(ct_state_file aw).turnlog" "$(ct_state_file aw).closed" "$(ct_state_file aw).waits")"
+
+  # Only the prompt on screen was refused, the one opened last. Both orders, so
+  # that the order of the marker files cannot decide it.
+  aw_two='{"command":"npm test"}'
+  for aw_last in "git push origin" "npm test"; do
+    aw_start
+    aw_a="$aw_push"; aw_b="$aw_two"; aw_first="npm test"
+    if [ "$aw_last" = "git push origin" ]; then aw_a="$aw_two"; aw_b="$aw_push"; else aw_first="git push origin"; fi
+    aw_ask Bash "$aw_a"
+    aw_back 60
+    aw_ask Bash "$aw_b"
+    aw_back 30
+    aw_ask Bash '{"command":"make"}' '{"agent_id":"a1"}'
+    aw_event Interrupt permission_denied
+    is "wait refused, $aw_last last: it alone is denied, with its own time" "$aw_last|denied|30" \
+      "$(awk -F '\t' '$5 == "denied" { printf "%s|%s|%d", $4, $5, ($2 - $1) / 1000 }' "$(ct_state_file aw).waits")"
+    is "wait refused, $aw_last last: the older one is unmeasured" "$aw_first|unmeasured|-" \
+      "$(awk -F '\t' '$5 != "denied" { printf "%s|%s|%s", $4, $5, $2 }' "$(ct_state_file aw).waits")"
+    is "wait refused, $aw_last last: a newer subagent prompt stays" "1|make" \
+      "$(aw_open)|$(cut -f3 "$(ct_state_file aw)".ask-*)"
+  done
+
+  aw_start
+  aw_ask Bash "$aw_push"
+  aw_ask Bash "$aw_two"
+  aw_back 60
+  for aw_f in "$(ct_state_file aw)".ask-*; do
+    IFS=$'\t' read -r _ aw_rest < "$aw_f"
+    printf '1000000\t%s\n' "$aw_rest" > "$aw_f"
+  done
+  aw_event Interrupt permission_denied
+  is "wait refused: opened at once, exactly one is denied" "denied unmeasured " \
+    "$(cut -f5 "$(ct_state_file aw).waits" | sort | tr '\n' ' ')"
+
+  aw_start
+  aw_ask Bash "$aw_push"
+  aw_event Interrupt permission_denied
+  is "wait refused: within a second is no wait" "0||" "$(aw_open)|$(aw_list)|$(aw_tsv)"
+
+  aw_start
+  aw_ask Bash "$aw_push"
+  aw_back 60
+  aw_event Interrupt stop
+  is "wait interrupted: another reason is unmeasured" "approval|git push origin|unmeasured|0" "$(aw_list)"
+  is "wait interrupted: with no end" "-" "$(cut -f2 "$(ct_state_file aw).waits")"
+
+  # A reason that is not a string must not break the read and leave the turn open.
+  aw_start
+  aw_ask Bash "$aw_push"
+  aw_back 60
+  printf '{"session_id":"aw","cwd":"%s","hook_event_name":"Interrupt","reason":{"code":1}}' "$WORK/proj-w" \
+    | bash "$SCRIPTS/stop.sh" 2>/dev/null
+  is "wait interrupted: an odd reason still closes the turn" "interrupted |unmeasured" \
+    "$(aw_turns)|$(cut -f5 "$(ct_state_file aw).waits")"
+
+  aw_start
+  aw_ask Bash "$aw_push"
+  aw_back 60
+  aw_event Interrupt permission_denied
+  aw_closed="$(cat "$(ct_state_file aw).turnlog")"
+  aw_prompt aw
+  is "wait interrupted: the next prompt leaves the closed turn alone" "$aw_closed" \
+    "$(cat "$(ct_state_file aw).turnlog")"
+
+  for aw_close in Stop StopFailure; do
+    aw_start
+    aw_ask Bash "$aw_push"
+    aw_ask Bash '{"command":"npm test"}' '{"agent_id":"a1"}'
+    aw_back 60
+    aw_event "$aw_close"
+    is "wait $aw_close: the main prompt is unmeasured" "1|approval|git push origin|unmeasured|0" \
+      "$(aw_open)|$(aw_list)"
+    aw_done Bash '{"command":"npm test"}' 1000 '{"agent_id":"a1"}'
+    is "wait $aw_close: a subagent's prompt is still answered" "0|approval|npm test|answered|1" \
+      "$(aw_open)|$(aw_list | tail -1)"
+  done
+
+  aw_start
+  aw_ask Bash "$aw_push"
+  aw_back 60
+  aw_done Bash "$aw_push" 1000
+  aw_event Stop
+  is "wait Stop: an answered prompt is not counted again" "approval|git push origin|answered|0" "$(aw_list)"
+
+  aw_start
+  aw_ask Bash "$aw_push"
+  aw_back 60
+  aw_prompt aw
+  is "wait next prompt: an unclosed turn's prompt is unmeasured" "0|approval|git push origin|unmeasured|0" \
+    "$(aw_open)|$(aw_list)"
+
+  aw_start
+  aw_ask Bash "$aw_push"
+  aw_ask Bash '{"command":"npm test"}' '{"agent_id":"a1"}'
+  aw_back 60
+  aw_end
+  is "wait session end: every prompt is settled" "git push origin|unmeasured npm test|unmeasured " "$(aw_rows)"
+  is "wait session end: before the state is cleared" "0|no" \
+    "$(aw_open)|$([ -e "$(ct_state_file aw).waits" ] && echo yes || echo no)"
+
+  for aw_close in end Interrupt; do
+    aw_start
+    aw_ask Bash "$aw_push"
+    aw_back 60
+    ct_stage_flag aw waittiming off
+    if [ "$aw_close" = "end" ]; then aw_end; else aw_event Interrupt permission_denied; fi
+    is "wait switched off, $aw_close: removed and not recorded" "0||" "$(aw_open)|$(aw_list)|$(aw_tsv)"
+  done
+
+  # Session end bounds the file, whatever the switches say.
+  for aw_off in ENABLED=on ENABLED=off; do
+    aw_start "$aw_off"
+    printf '%s\tp\tapproval\tmake\t5000\tanswered\n' "$(( $(date +%s) - 91 * 86400 ))" > "$CLAUDE_TIMESTAMP_WAITS"
+    printf '%s\tp\tapproval\tkept\t5000\tanswered\n' "$(date +%s)" >> "$CLAUDE_TIMESTAMP_WAITS"
+    printf '%s\tp\tapproval\ttorn\t12' "$(date +%s)" >> "$CLAUDE_TIMESTAMP_WAITS"
+    aw_end
+    is "wait session end, $aw_off: old and torn rows go" "kept|answered " "$(aw_rows)"
+    is "wait session end, $aw_off: one line is left" "1" "$(grep -c '' "$CLAUDE_TIMESTAMP_WAITS")"
+  done
+
+  is "wait hook: Interrupt closes the turn, five seconds" "1 5 stop.sh" \
+    "$(jq -r '.hooks.Interrupt | "\(length) \(.[0].hooks[0].timeout) \(.[0].hooks[0].command | split("/") | last | rtrimstr("\""))"' "$ROOT/hooks/hooks.json")"
+
+  # Fixed times, so the threshold itself is what decides.
+  fresh
+  ct_ask_open th 1-1 1000000 approval x
+  ct_ask_close th 1-1 1000500 answered
+  is "wait threshold: 500 ms records nothing" "|no" \
+    "$_CT_WAITED_MS|$([ -e "$(ct_state_file th).waits" ] && echo yes || echo no)"
+  ct_ask_open th 1-1 1000000 approval x
+  ct_ask_close th 1-1 1001000 answered
+  is "wait threshold: 1000 ms records" "1000|1" \
+    "$_CT_WAITED_MS|$(wc -l < "$(ct_state_file th).waits" | tr -d ' ')"
+
+  # A dangling link stands in for a marker claimed between the glob and the test.
+  fresh
+  ln -s "$WORK/absent" "$(ct_state_file th).ask-0-0"
+  ct_ask_open th 1-1 1000000 approval x
+  asserts "wait gate: a claimed marker does not hide the others" ct_ask_any
+  mkdir -p "$WORK/aw-find"
+  printf '#!/bin/sh\n: > "%s/aw-found"\n' "$WORK" > "$WORK/aw-find/find"
+  chmod +x "$WORK/aw-find/find"
+  fresh
+  rm -f "$WORK/aw-found"
+  ( PATH="$WORK/aw-find:$PATH"; ct_ask_any ) || :
+  refutes "wait gate: no marker, no find" test -e "$WORK/aw-found"
+
+  # A list that cannot be written stays quiet: a hook's stderr is shown.
+  fresh
+  mkdir -p "$(ct_state_file th).waits"
+  ct_ask_open th 1-1 1000000 approval x
+  is "wait: a failed append says nothing" "" "$(ct_ask_close th 1-1 1001000 answered 2>&1)"
+  ln -s "$WORK/absent/dir" "$(ct_state_file th).ask-2-2"
+  is "wait: nor does a failed marker" "" "$(ct_ask_open th 2-2 1000000 approval x 2>&1)"
+
+  is "wait hook: bound to every tool, five seconds" "1 null 5 permission-request.sh" \
+    "$(jq -r '.hooks.PermissionRequest | "\(length) \(.[0].matcher) \(.[0].hooks[0].timeout) \(.[0].hooks[0].command | split("/") | last | rtrimstr("\""))"' "$ROOT/hooks/hooks.json")"
+else
+  skip "wait timing" "jq is not installed"
+fi
+wp_now=2000000000
+wp_file="$WORK/prune-waits.tsv"
+{
+  printf '%s\tp\tapproval\told\t5000\tanswered\n' "$(( wp_now - 91 * 86400 ))"
+  printf '%s\tp\tapproval\tedge\t5000\tdenied\n' "$(( wp_now - 90 * 86400 ))"
+  printf '%s\tp\tquestion\tAskUserQuestion\t-\tunmeasured\n' "$wp_now"
+  printf '%s\tp\tapproval\tcut\t5000\tansw\n' "$wp_now"
+  printf '%s\tp\tapproval\ttorn\t12' "$wp_now"
+} > "$wp_file"
+ct_prune_waits "$wp_file" "$wp_now"
+is "wait prune: whole rows of the last 90 days" "edge AskUserQuestion " "$(cut -f4 "$wp_file" | tr '\n' ' ')"
+awk -v now="$wp_now" 'BEGIN { for (i = 1; i <= 5001; i++) printf "%d\tp\tapproval\tk%d\t1000\tanswered\n", now, i }' > "$wp_file"
+ct_prune_waits "$wp_file" "$wp_now"
+is "wait prune: at most 5000 lines, newest kept" "5000|k2" \
+  "$(wc -l < "$wp_file" | tr -d ' ')|$(head -n 1 "$wp_file" | cut -f4)"
+asserts "wait prune: a missing file is fine" ct_prune_waits "$WORK/absent.tsv" "$wp_now"
+
+is "wait hook: without jq it does nothing" "|0" \
+  "$(printf '{"session_id":"x"}' | PATH=/nonexistent "$BASH" "$SCRIPTS/permission-request.sh" 2>/dev/null; printf '|%s' "$?")"
+fresh
+
+echo
+echo "waits: the session breakdown"
+
+if command -v jq >/dev/null 2>&1; then
+  sb_t=1700000000
+  # A session with one closed turn of $1 seconds that began at sb_t, and hand-
+  # written lists. The rest of the arguments are settings.
+  sb_new() {
+    local len="$1"; shift
+    fresh "$@"
+    aw_prompt sb
+    sb_base="$(ct_state_file sb)"
+    printf '1\t%s\t%s\t%s\t-\t-\t-\t0\tstop\n' "$sb_t" "$(( sb_t + len ))" "$len" > "$sb_base.turnlog"
+    : > "$sb_base.closed"
+    printf '%s' "$(( $(date +%s) - 90000 ))" > "$sb_base.start"
+    printf '%s' "$len" > "$sb_base.wait"
+  }
+  # Seconds after sb_t. $1 from, $2 to, $3 kind, $4 label, $5 outcome, $6 subagent
+  sb_wait() {
+    local end="$(( sb_t + $2 ))000"
+    [ "${5:-answered}" != "unmeasured" ] || end="-"
+    printf '%s000\t%s\t%s\t%s\t%s\t%s\n' "$(( sb_t + $1 ))" "$end" "${3:-approval}" "${4:-make}" \
+      "${5:-answered}" "${6:-0}" >> "$sb_base.waits"
+  }
+  sb_span() { printf '%s000\t%s000\n' "$(( sb_t + $1 ))" "$(( sb_t + $2 ))" >> "$sb_base.spans"; }
+  sb_split() {
+    ct_turn_split "$sb_base" "${1:-$(( sb_t + 1000 ))}"
+    printf '%s %s %s %s' "$_CT_SPLIT_TURN" "$_CT_SPLIT_TOOLS" "$_CT_SPLIT_WAIT" "$_CT_SPLIT_REST"
+  }
+  sb_run() { env CLAUDE_CODE_SESSION_ID=sb bash "$SCRIPTS/setup.sh" --session "$@" 2>&1; }
+  # The breakdown alone: from its first line to the line before the next field.
+  sb_block() { sb_run | awk '/^  turn time/ { on = 1 } /^  (current turn)/ { on = 0 } on'; }
+
+  sb_new 100
+  sb_span 10 40; sb_span 20 50; sb_wait 60 75
+  is "split: turn, tools, waited, the rest" "100 40 15 45" "$(sb_split)"
+
+  sb_new 100
+  sb_span 10 40; sb_wait 35 50
+  is "split: a wait over a running call counts as waiting" "100 25 15 60" "$(sb_split)"
+
+  # Two prompts open at once are one stretch of waiting, however they overlap.
+  sb_new 100
+  sb_span 10 80; sb_wait 20 40; sb_wait 30 50
+  is "split: overlapping waits count once" "100 40 30 30" "$(sb_split)"
+  sb_new 100
+  sb_span 10 80; sb_wait 20 60; sb_wait 30 40
+  is "split: a wait inside a wait adds nothing" "100 30 40 30" "$(sb_split)"
+
+  sb_new 100
+  sb_span 10 40; sb_wait 200 260; sb_span 300 400; sb_wait -50 -10
+  is "split: what falls outside every turn adds nothing" "100 30 0 70" "$(sb_split)"
+  sb_wait 90 130
+  is "split: a wait running past its turn is clipped" "100 30 10 60" "$(sb_split)"
+
+  sb_new 100
+  sb_span 60 50; sb_wait 90 80
+  printf '%s000\t%s\n' "$sb_t" "17" >> "$sb_base.spans"
+  is "split: a backwards or torn interval is ignored" "100 0 0 100" "$(sb_split)"
+
+  sb_new 100
+  sb_wait 10 20 approval make unmeasured; sb_wait 30 40 approval make answered 1
+  sb_wait 50 55 approval make denied
+  sb_span 70 80
+  is "split: only answered and denied main waits" "100 10 5 85" "$(sb_split)"
+
+  sb_new 100
+  rm -f "$sb_base.closed"; printf '%s' "$(( sb_t + 200 ))" > "$sb_base"
+  sb_wait 210 220; sb_span 230 240
+  is "split: the open turn is included, up to now" "150 10 10 130" "$(sb_split "$(( sb_t + 250 ))")"
+  is "split: an open turn starting in the future adds nothing" "100 0 0 100" "$(sb_split "$(( sb_t + 150 ))")"
+
+  sb_new 100
+  sb_wait 60 75
+  is "split: without spans the tools are unknown" "100 - 15 85" "$(sb_split)"
+
+  # The spec's sample.
+  sb_new 4320 TOOL_TIMING=on
+  sb_span 0 1860
+  # seconds:kind:label:outcome, one after the other from 2000. Written by awk:
+  # as a shell loop around sb_wait this took shellcheck past the memory a
+  # small machine has.
+  awk -F ':' -v at="$(( sb_t + 2000 ))" '{
+    printf "%d000\t%d000\t%s\t%s\t%s\t0\n", at, at + $1, $2, $3, $4; at += $1 }' >> "$sb_base.waits" <<'ROWS'
+310:question:AskUserQuestion:answered
+100:question:AskUserQuestion:answered
+70:question:AskUserQuestion:answered
+220:approval:git push:answered
+12:approval:git push:answered
+28:approval:git push:answered
+48:approval:npm install:answered
+12:approval:npm install:denied
+12:approval:Edit:answered
+12:approval:Edit:answered
+8:approval:Edit:answered
+8:approval:Edit:answered
+ROWS
+  sb_wait 0 30 approval make answered 1
+  sb_wait 40 60 approval make denied 1
+  is "session split: the sample, in order" \
+"  turn time       1h12m
+    tools running   31m00s
+    waited on you   14m00s
+      questions      8m00s  3 asked, longest 5m10s
+      approvals      6m00s  9 asked, 1 denied, typical 12s, longest 3m40s
+        git push     4m20s  3 times
+        npm install  1m00s  2 times
+        Edit         40s    4 times
+    everything else 27m00s  model, hooks, auto-mode checks
+  subagent prompts  2 approvals, 50s" "$(sb_block)"
+  out="$(sb_run)"
+  contains "session split: you waited, by that name" "
+  you waited      1h12m
+" "$out"
+  refutes "session split: the old label is gone" grep -q '^  waiting ' <<< "$out"
+
+  js="$(sb_run --json)"
+  is "session split json: the split" '{"turn_secs":4320,"tools_secs":1860,"waited_secs":840,"rest_secs":1620}' \
+    "$(printf '%s' "$js" | jq -c '.claude_waited | {turn_secs, tools_secs, waited_secs, rest_secs}')"
+  is "session split json: the kinds" \
+    '{"approval":{"asked":9,"denied":1,"longest_secs":220,"secs":360,"typical_secs":12,"unmeasured":0},"plan":{"asked":0,"denied":0,"longest_secs":null,"secs":0,"typical_secs":null,"unmeasured":0},"question":{"asked":3,"denied":0,"longest_secs":310,"secs":480,"typical_secs":100,"unmeasured":0}}' \
+    "$(printf '%s' "$js" | jq -cS '.claude_waited.kinds')"
+  is "session split json: the labels, most time first" \
+    '[{"label":"git push","secs":260,"asked":3},{"label":"npm install","secs":60,"asked":2},{"label":"Edit","secs":40,"asked":4}]' \
+    "$(printf '%s' "$js" | jq -c '.claude_waited.labels')"
+  is "session split json: the subagents" '{"asked":2,"unmeasured":0,"secs":50}' \
+    "$(printf '%s' "$js" | jq -c '.claude_waited.subagents')"
+  is "session split json: waiting keeps its meaning" "4320" "$(printf '%s' "$js" | jq '.waiting')"
+
+  # An even count: the mean of the middle two, rounded down.
+  sb_new 100
+  sb_wait 0 10; sb_wait 20 35
+  is "session split json: the median of an even count" "12" \
+    "$(sb_run --json | jq '.claude_waited.kinds.approval.typical_secs')"
+
+  sb_new 1000
+  sb_at=0
+  for sb_i in 1 2 3 4 5 6 7; do
+    sb_wait "$sb_at" "$(( sb_at + 20 - sb_i ))" approval "cmd$sb_i"
+    sb_at=$(( sb_at + 30 ))
+  done
+  sb_wait 500 0 approval cmd8 unmeasured
+  sb_wait 600 0 plan ExitPlanMode unmeasured
+  sb_wait 700 0 question AskUserQuestion unmeasured 1
+  out="$(sb_block)"
+  contains "session split: five labels, then how many more" \
+    "        cmd5         15s    1 time
+        +2 more
+" "$out
+"
+  refutes "session split: the sixth is not named" grep -q cmd6 <<< "$out"
+  contains "session split: unmeasured approvals are counted" \
+    "approvals      1m52s  7 asked, 1 not measured, typical 16s, longest 19s" "$out"
+  contains "session split: a kind with nothing measured has no time" "      plans          -      1 not measured
+" "$out"
+  contains "session split: a subagent's unmeasured prompt" "  subagent prompts  1 not measured" "$out"
+  contains "session split: without tool timing the rest says so" \
+    "    everything else 14m48s  tools, model, hooks, auto-mode checks" "$out"
+  refutes "session split: and no tools line" grep -q 'tools running' <<< "$out"
+
+  # Tool timing on, nothing timed yet: the same.
+  sb_new 100 TOOL_TIMING=on
+  is "session split: nothing timed and nothing asked" \
+    "  turn time       1m40s
+    everything else 1m40s   tools, model, hooks, auto-mode checks" "$(sb_block)"
+
+  sb_new 100
+  is "session split: nothing asked and no tool timing is no block" "" "$(sb_block)"
+  refutes "session split: nor a subagent line" grep -q 'subagent' <<< "$(sb_run)"
+
+  sb_new 100
+  sb_wait 10 20 approval make answered 1
+  is "session split: a subagent's wait is only on its own line" \
+    "  turn time       1m40s
+    everything else 1m40s   tools, model, hooks, auto-mode checks
+  subagent prompts  1 approval, 10s" "$(sb_block)"
+
+  # The staged answers win over the config, both ways.
+  sb_new 100 TOOL_TIMING=on
+  sb_span 10 40; sb_wait 60 75
+  printf 'WAIT_TIMING=off\n' > "$CLAUDE_TIMESTAMP_CONFIG"
+  is "session split: the staged wait timing wins when on" "15 30" \
+    "$(sb_run --json | jq -r '.claude_waited | "\(.waited_secs) \(.tools_secs)"')"
+  ct_stage_flag sb waittiming off
+  : > "$CLAUDE_TIMESTAMP_CONFIG"
+  is "session split json: wait timing off is null" "null" "$(sb_run --json | jq '.claude_waited')"
+  is "session split: and waits are part of the rest" \
+    "  turn time       1m40s
+    tools running   30s
+    everything else 1m10s   waiting on you, model, hooks, auto-mode checks" "$(sb_block)"
+  ct_stage_flag sb waittiming on
+  ct_stage_flag sb tooltiming off
+  is "session split: tool timing off leaves old spans out" "null 85" \
+    "$(sb_run --json | jq -r '.claude_waited | "\(.tools_secs) \(.rest_secs)"')"
+
+  # The spans, as the tool hook writes them.
+  sb_call() {
+    jq -cn --argjson top "${1:-null}" \
+      '{session_id: "sb", hook_event_name: "PostToolUse", tool_name: "Read", tool_input: {}, duration_ms: 2500} + ($top // {})' \
+      | bash "$SCRIPTS/post-tool-use.sh" >/dev/null
+  }
+  sb_new 100 TOOL_TIMING=on
+  sb_call
+  is "spans: one line a timed call, as long as it took" "1|2500" \
+    "$(awk -F '\t' 'NF == 2 { n++; d = $2 - $1 } END { printf "%d|%d", n, d }' "$sb_base.spans")"
+  is_near "spans: ending when it came back" "$(date +%s)000" "$(cut -f2 "$sb_base.spans")" 5000
+  sb_call '{"agent_id":"a1"}'
+  sb_call '{"duration_ms":null}'
+  is "spans: not for a subagent, nor without a duration" "1" "$(wc -l < "$sb_base.spans" | tr -d ' ')"
+  sb_new 100
+  sb_call
+  refutes "spans: none without tool timing" test -e "$sb_base.spans"
+
+  # shellcheck source=/dev/null
+  source "$ROOT/tests/waiting-notes.sh" \
+    || fail "waiting notes: the tests are read whole" "tests/waiting-notes.sh sourced" "missing, or it does not parse"
+
+else
+  skip "session breakdown" "jq is not installed"
+fi
+fresh
+
+echo
 echo "timeline: the calls log"
 
 if command -v jq >/dev/null 2>&1; then
@@ -7559,6 +8267,8 @@ if command -v jq >/dev/null 2>&1; then
   is "pane report: a session recorded without a project has none" "null" "$(pn_q '.history[0].project')"
   is "pane report: the settings the pane draws by" "60 on on on" \
     "$(pn_q '.settings | "\(.slow_tool_after) \(.command_memory) \(.raise_limit) \(.check_note)"')"
+  is "pane report: the wait settings" "on on 900" \
+    "$(pn_q '.settings | "\(.wait_timing) \(.approval_note) \(.long_wait_after)"')"
   is "pane report: the time it was made" "number" "$(pn_q '.now | type')"
   # bash tests/run.sh is a check by its name, so the slow call above is one.
   is "pane report: the checks of the session" "bash tests/run.sh ok" "$(pn_q '.session.checks[] | "\(.key) \(.outcome)"')"
@@ -7600,6 +8310,156 @@ if command -v jq >/dev/null 2>&1; then
   : > "$CLAUDE_TIMESTAMP_HISTORY"
 else
   skip "pane" "jq is not installed"
+fi
+
+echo
+echo "waits: per command and over time"
+
+if command -v jq >/dev/null 2>&1; then
+  # The digest the history row keeps.
+  sb_new 100
+  is "wait digest: no waits, nothing" "" "$(ct_wait_digest "$sb_base")"
+  sb_wait 0 10 question AskUserQuestion; sb_wait 20 25 plan ExitPlanMode denied 1
+  sb_wait 30 32 approval make; sb_wait 40 41 approval Edit answered 1; sb_wait 50 0 approval make unmeasured
+  is "wait digest: seconds and count per kind, subagents included" \
+    "approval:3:2,question:10:1,plan:5:1" "$(ct_wait_digest "$sb_base")"
+  sb_new 100
+  sb_wait 0 10 question AskUserQuestion; sb_wait 50 0 approval make unmeasured
+  is "wait digest: a kind without measured waits is left out" "question:10:1" "$(ct_wait_digest "$sb_base")"
+
+  wd_row() { cut -f2- "$CLAUDE_TIMESTAMP_HISTORY"; }
+  : > "$CLAUDE_TIMESTAMP_HISTORY"
+  ct_history_append 3600 12 900 300 2 "" "" "plan:5:1"
+  is "row: a wait digest alone makes nine fields" $'3600\t12\t900\t300\t2\t-\t-\tplan:5:1' "$(wd_row)"
+  : > "$CLAUDE_TIMESTAMP_HISTORY"
+  ct_history_append 3600 12 900 300 2 "myrepo" "Bash:20:2" "plan:5:1"
+  is "row: all three optional columns" $'3600\t12\t900\t300\t2\tmyrepo\tBash:20:2\tplan:5:1' "$(wd_row)"
+  : > "$CLAUDE_TIMESTAMP_HISTORY"
+  ct_history_append 3600 12 900 300 2 "myrepo" "" ""
+  is "row: an empty wait digest writes no column" $'3600\t12\t900\t300\t2\tmyrepo' "$(wd_row)"
+
+  # Session end writes it, whatever the other columns are set to.
+  wd_end() {
+    printf '{"session_id":"sb","cwd":"%s"}' "$WORK" | bash "$SCRIPTS/session-end.sh" >/dev/null
+    awk -F '\t' '{ print NF, $7, $8, $9 }' "$CLAUDE_TIMESTAMP_HISTORY"
+  }
+  sb_new 100 HISTORY=on SUMMARY=off PROJECTS=off TOOL_TIMING=off
+  sb_wait 10 20 approval make
+  is "session end: the waits are recorded" "9 - - approval:10:1" "$(wd_end)"
+  sb_new 100 HISTORY=on PROJECTS=off WAIT_TIMING=off
+  sb_wait 10 20 approval make
+  is "session end: not with WAIT_TIMING=off" "6   " "$(wd_end)"
+
+  # Over time.
+  wd_stats() { bash "$SCRIPTS/setup.sh" --stats "$@" 2>&1; }
+  wd_waited() { wd_stats "$@" | awk '/^  Claude waited/ { on = 1; print; next } on && /^    / { print; next } { on = 0 }'; }
+  wd_hist() {
+    local day=1 rest
+    : > "$CLAUDE_TIMESTAMP_HISTORY"
+    for rest in "$@"; do
+      printf '2026-12-0%sT10:00:00\t100\t5\t20\t0\t0%b\n' "$day" "$rest" >> "$CLAUDE_TIMESTAMP_HISTORY"
+      day=$(( day + 1 ))
+    done
+  }
+  fresh
+  wd_hist '' '\tprojA' '\tprojA\tBash:20:2'
+  refutes "stats: rows without waits print nothing new" grep -qE 'Claude waited|asked' <<< "$(wd_stats)"
+  wd_hist '' '\tprojA' '\tprojA\tBash:20:2' '\tprojA\t-\tapproval:60:3,question:90:1' \
+    '\t-\t-\tapproval:30:1,plan:45:1' '\t-\t-\tapproval:1:1\textra'
+  out="$(wd_stats)"
+  contains "stats: six to nine columns are read together" "sessions        5" "$out"
+  contains "stats: ten columns are unreadable" "1 unreadable" "$out"
+  is "stats: how long Claude waited, by kind" \
+"  Claude waited   3m45s
+    questions     1m30s  (1 asked)
+    plans         45s  (1 asked)
+    approvals     1m30s  (4 asked)" "$(wd_waited)"
+  is "stats: a dash in the tool column is no tool" "1" "$(wd_stats | sed -n '/slowest tools/,$p' | grep -c 'call')"
+  is "stats: --project filters the waits" \
+"  Claude waited   2m30s
+    questions     1m30s  (1 asked)
+    approvals     1m00s  (3 asked)" "$(wd_waited --project=projA)"
+  is "stats: --since filters the waits" \
+"  Claude waited   1m15s
+    plans         45s  (1 asked)
+    approvals     30s  (1 asked)" "$(wd_waited --since=2026-12-05)"
+  wd_hist '\t-\t-\tapproval:9999999999999999:1,bogus:5:1,plan:x:1,question:5,plan:5:1:1'
+  is "stats: a damaged digest entry is not counted" "" "$(wd_waited)"
+
+  # Per command.
+  wd_wait() { printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$@" >> "$CLAUDE_TIMESTAMP_WAITS"; }
+  wd_cmds() { bash "$SCRIPTS/setup.sh" --commands "$@" 2>&1; }
+  fresh 'TZ=UTC'
+  wd_wait 1700086400 proj approval 'git push' 9000 answered
+  wd_wait 1700000000 proj approval 'git push' 1000 answered
+  wd_wait 1700000000 proj approval 'git push' 4000 answered
+  wd_wait 1700000000 proj approval 'git push' 2001 denied
+  wd_wait 1700900000 proj approval 'git push' - unmeasured
+  wd_wait 1700000000 proj approval 'npm install' 20000 answered
+  wd_wait 1700000000 proj approval 'Edit' - unmeasured
+  wd_wait 1700000000 proj question 'AskUserQuestion' 90000 answered
+  wd_wait 1700000000 proj2 approval 'make' 500000 answered
+  printf 'torn line\n' >> "$CLAUDE_TIMESTAMP_WAITS"
+  is "wait stats: one row a label, most time first" \
+"npm install	1	0	20000	20000	1700000000
+git push	4	1	3000	9000	1700086400" "$(ct_wait_stats "$CLAUDE_TIMESTAMP_WAITS" proj)"
+  is "wait stats: no project, no rows" "" "$(ct_wait_stats "$CLAUDE_TIMESTAMP_WAITS" "")"
+  is "commands: approvals, with no command remembered" \
+"Timestamps commands in proj
+
+  approvals
+  command     asked denied   typical   longest  last asked
+  npm install     1      0       20s       20s  2023-11-14
+  git push        4      1        3s        9s  2023-11-15" "$(wd_cmds --project=proj)"
+  wd_row_c() { printf '%s\t%s\t%s\t%s\t%s\n' 1700000000 proj 'git push' 2000 ok >> "$CLAUDE_TIMESTAMP_COMMANDS"; }
+  wd_row_c
+  out="$(wd_cmds --project=proj)"
+  contains "commands: the approvals come after the commands" \
+    "  git push     1        2s        2s       0        0
+
+  approvals
+" "$out"
+  contains "commands: all projects adds the column" \
+"  project  command     asked denied   typical   longest  last asked
+  proj2    make            1      0     8m20s     8m20s  2023-11-14" "$(wd_cmds --project=all)"
+  is "commands json: the approvals" \
+    '[{"label":"npm install","asked":1,"denied":0,"typical_ms":20000,"longest_ms":20000,"last":1700000000},{"label":"git push","asked":4,"denied":1,"typical_ms":3000,"longest_ms":9000,"last":1700086400}]' \
+    "$(wd_cmds --project=proj --json | jq -c '.approvals')"
+  is "commands json: all projects names each" \
+    '{"project":"proj2","label":"make","asked":1,"denied":0,"typical_ms":500000,"longest_ms":500000,"last":1700000000}' \
+    "$(wd_cmds --project=all --json | jq -c '.approvals[0]')"
+  is "commands json: outside a project there are none" "[]" "$(cd "$WORK" && wd_cmds --json | jq -c '.approvals')"
+  fresh
+  contains "commands: nothing at all says so" "Nothing recorded yet." "$(wd_cmds --project=proj)"
+  refutes "commands: and no approvals table" grep -q approvals <<< "$(wd_cmds --project=proj)"
+
+  # The config is written directly: two more calls to fresh here cost the
+  # linter more memory than a small machine has.
+  printf 'TZ=UTC\nCOMMAND_MEMORY=off\n' > "$CLAUDE_TIMESTAMP_CONFIG"
+  wd_wait 1700000000 proj approval make 5000 answered
+  is "commands: the approvals stand apart from the switched-off note" \
+"Timestamps commands in proj
+
+  COMMAND_MEMORY is off; turn it on with /timestamps:configure to start recording.
+
+  approvals
+  command asked denied   typical   longest  last asked
+  make        1      0        5s        5s  2023-11-14" "$(wd_cmds --project=proj)"
+  printf 'TZ=UTC\n' > "$CLAUDE_TIMESTAMP_CONFIG"
+  rm -f "$CLAUDE_TIMESTAMP_WAITS"
+
+  # The pane gets the same rows, and reads the wider history.
+  mkdir -p "$WORK/proj-p/.git"
+  wd_wait 1700000000 proj-p approval make 5000 answered
+  wd_hist '\tproj-p\t-\tplan:5:1'
+  out="$(cd "$WORK/proj-p" && CLAUDE_CODE_SESSION_ID=never-seen bash "$SCRIPTS/setup.sh" --pane 2>/dev/null)"
+  is "pane report: the approvals" '[{"label":"make","asked":1,"denied":0,"typical_ms":5000,"longest_ms":5000,"last":1700000000}]' \
+    "$(printf '%s' "$out" | jq -c '.approvals')"
+  is "pane report: a nine-column row is still read" "1 proj-p" \
+    "$(printf '%s' "$out" | jq -r '"\(.history | length) \(.history[0].project)"')"
+  rm -f "$CLAUDE_TIMESTAMP_HISTORY"
+else
+  skip "waits: per command and over time" "jq is not installed"
 fi
 
 echo

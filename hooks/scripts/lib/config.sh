@@ -165,6 +165,9 @@ _ct_read_config_file() {
       COMMAND_MEMORY) CT_COMMAND_MEMORY="$value" ;;
       RAISE_LIMIT)    CT_RAISE_LIMIT="$value" ;;
       CHECK_NOTE)     CT_CHECK_NOTE="$value" ;;
+      WAIT_TIMING)    CT_WAIT_TIMING="$value" ;;
+      APPROVAL_NOTE)  CT_APPROVAL_NOTE="$value" ;;
+      LONG_WAIT_AFTER) CT_LONG_WAIT_AFTER="$value" ;;
       LIVE)           CT_LIVE="$value" ;;
     esac
   done < "$file"
@@ -200,6 +203,9 @@ ct_load_config() {
   CT_COMMAND_MEMORY="on"      # remember how long each Bash command takes, per project
   CT_RAISE_LIMIT="on"         # raise a Bash call's time limit when the memory says it will be stopped
   CT_CHECK_NOTE="on"          # after a commit or push, tell the model which checks are out of date
+  CT_WAIT_TIMING="on"         # measure how long approvals, questions and plans wait for an answer
+  CT_APPROVAL_NOTE="on"       # at session start, tell the model which commands often ask for approval here
+  CT_LONG_WAIT_AFTER="900"    # seconds; 0 disables. Tells the model, so INJECT_CONTEXT gates it too
   CT_LIVE="on"                # Claude Code only: live turn clock and slow-tool band
 
   CT_CONFIG_PROBLEMS=""
@@ -323,6 +329,9 @@ ct_validate_config() {
   _ct_require COMMAND_MEMORY ct_is_onoff        on
   _ct_require RAISE_LIMIT    ct_is_onoff        on
   _ct_require CHECK_NOTE     ct_is_onoff        on
+  _ct_require WAIT_TIMING    ct_is_onoff        on
+  _ct_require APPROVAL_NOTE  ct_is_onoff        on
+  _ct_require LONG_WAIT_AFTER ct_is_seconds     900
   _ct_require LIVE           ct_is_onoff        on
 }
 
@@ -847,6 +856,13 @@ ct_commands_path() {
   printf '%s' "$_CT_COMMANDS_PATH"
 }
 
+# Where waits for the person are kept across sessions: one line per approval,
+# question or plan, with the project's directory name, a tool name or command
+# key, and how long it waited. Never what was asked or answered.
+ct_waits_path_var() {
+  _CT_WAITS_PATH="${CLAUDE_TIMESTAMP_WAITS:-${HOME}/.claude/claude-timestamp-waits.tsv}"
+}
+
 # A working directory reduced to a bare project name, for the history's
 # optional project column.
 #
@@ -1187,7 +1203,7 @@ ct_note_drawn() {
 
 # Append one finished session and drop anything past the retention limit.
 # Fields: when, seconds, turns, waited, idle, failed tools, project, tool
-# digest. The last two are optional.
+# digest, wait digest. The last three are optional.
 ct_history_append() {
   local file limit tmp lock dead have_lock=0 tries
   file="$(ct_history_path)"
@@ -1251,18 +1267,20 @@ ct_history_append() {
   # millisecond. So: with the lock, no append can be lost. Without it, this
   # one might be. What cannot happen is the record never being written.
   # Trailing columns are omitted rather than written empty, so an installation
-  # that has opted into neither keeps producing exactly the six-field row it
+  # that has opted into none of them keeps producing exactly the six-field row it
   # produced before they existed. Nothing on disk has to be migrated because
   # nothing on disk moves.
   #
-  # A project that is absent while tools are present writes "-", never "".
+  # A column that is absent while a later one is present writes "-", never "".
   # Two adjacent tabs are the input the field-shifting bug in setup.sh's
   # reader needs, and not emitting one is cheaper than defending against it
   # twice more.
   local row
   row="$(printf '%s\t%s\t%s\t%s\t%s\t%s' \
     "$(ct_now iso)" "${1:-0}" "${2:-0}" "${3:-0}" "${4:-0}" "${5:-0}")"
-  if [ -n "${7:-}" ]; then
+  if [ -n "${8:-}" ]; then
+    row="$(printf '%s\t%s\t%s\t%s' "$row" "${6:--}" "${7:--}" "$8")"
+  elif [ -n "${7:-}" ]; then
     row="$(printf '%s\t%s\t%s' "$row" "${6:--}" "$7")"
   elif [ -n "${6:-}" ]; then
     row="$(printf '%s\t%s' "$row" "$6")"

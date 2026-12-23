@@ -28,6 +28,7 @@ command -v jq >/dev/null 2>&1 || exit 0
 CT_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib"
 source "$CT_LIB/config.sh"
 source "$CT_LIB/state.sh"
+source "$CT_LIB/waits.sh"
 
 input="$(cat)"
 
@@ -103,6 +104,22 @@ if state_file="$(ct_state_file "$session_id")"; then
     checknote="on"
   fi
   ct_stage_flag "$session_id" "checknote" "$checknote"
+  # Whether waits for the person are measured, and from how long one the model
+  # is told. Only the note is a note to the model, so INJECT_CONTEXT stops that
+  # and leaves the measuring on. Neither needs the sentinel below: an open
+  # prompt wakes the tool hook by itself. Codex has a permission hook, but
+  # hooks/codex-hooks.json does not bind it, so nothing is measured there.
+  waits="off"
+  longwait=0
+  if [ "$CT_ENABLED" = "on" ] && [ "$CT_WAIT_TIMING" = "on" ] && [ "${CT_CLIENT:-}" != codex ]; then
+    waits="on"
+    [ "$CT_INJECT_CONTEXT" != "false" ] && longwait="$CT_LONG_WAIT_AFTER"
+  fi
+  ct_stage_flag "$session_id" "waittiming" "$waits"
+  ct_stage_flag "$session_id" "longwait"   "$longwait"
+  # Switched off with a prompt still open: its marker would keep every session's
+  # calls reading their payload. With the flag off this only deletes.
+  [ "$waits" = "on" ] || ct_ask_settle "$session_id" main unmeasured ""
   ct_stage_flag "$session_id" "project" "$(ct_project_name "$cwd")"
 
   # A sentinel whose mere existence answers "does any session on this machine
@@ -128,8 +145,8 @@ fi
 if state_file="$(ct_state_file "$session_id")"; then
   now="$(date +%s)"
 
-  # A turn still open when the next prompt arrives ended without a Stop, which
-  # is what an interrupt looks like from here. It contributes the part of
+  # A turn still open when the next prompt arrives ended without an event, as
+  # an interrupt does on Claude Code before 2.1.335. It contributes the part of
   # itself that was observed: up to the last message drawn on screen. This has
   # to happen before the new turn is opened, or the evidence is gone.
   ct_turn_close "$session_id" "$(ct_read_counter "${state_file}.last")" interrupted "${prev_timing:-}"

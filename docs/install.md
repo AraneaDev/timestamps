@@ -158,6 +158,8 @@ Checked against Claude Code and Codex CLI 0.154.0.
 | Resumption note, for a project or a conversation | ✓ | ✓ | |
 | Note after a compaction | ✓ | ✓ | |
 | Command memory and the usually-slow note | ✓ | ✓ | |
+| Time Claude waited on you for approvals, questions and plans | ✓ | ✗ | `WAIT_TIMING`; waits are not measured in Codex |
+| Timing a refused prompt | ✓ | ✗ | Claude Code 2.1.335 or later, main conversation only, with Esc or a plain "No"; "No" with a typed explanation is not timed |
 | A call stopped at its time limit told apart from a failed one | ✓ | ✗ | Read from Claude Code's own report of the call |
 | A time limit raised before the call is stopped | ✓ | ✗ | `RAISE_LIMIT`; changes the call's `timeout` and nothing else |
 | Stale and failed checks named after a commit | ✓ | ✓ | `CHECK_NOTE`; counts changed files in a Git work tree |

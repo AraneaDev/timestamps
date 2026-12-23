@@ -19,6 +19,7 @@ set -euo pipefail
 CT_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib"
 source "$CT_LIB/config.sh"
 source "$CT_LIB/state.sh"
+source "$CT_LIB/waits.sh"
 
 # CLAUDE_TIMESTAMP_ZONEINFO exists so the test suite can point the wizard's
 # zone search at a synthetic tree large enough to reproduce a SIGPIPE that a
@@ -108,8 +109,8 @@ Flags
                               back the free path.
   --inject-context=true|false Tell Claude the time each prompt was sent. false
                               also silences the heartbeat, slow tool, slow
-                              commands, resumption and time-awareness pointer
-                              notes.
+                              commands, approval, long wait, resumption and
+                              time-awareness pointer notes.
   --heartbeat-after=SECONDS   Tell Claude how long a turn has run, every this
                               many seconds (0 disables).
   --slow-tool-after=SECONDS   Tell Claude when one tool call took this long
@@ -124,6 +125,13 @@ Flags
   --check-note=on|off         Tell Claude, after a commit, a push or a pull
                               request, which checks it ran this session
                               failed or have had files change since.
+  --wait-timing=on|off        Measure how long approvals, questions and plans
+                              wait for an answer, remember it and report it.
+  --approval-note=on|off      Tell Claude, when a session starts, which commands
+                              often ask for approval in this project. Needs
+                              --wait-timing.
+  --long-wait-after=SECONDS   Tell Claude when an answer took this many seconds
+                              or more (0 disables). Needs --wait-timing.
   --live=on|off               Claude Code only: a ticking turn clock in the
                               footer, and a slow tool's time while it runs.
   --enabled=on|off            Master switch. off silences every hook without
@@ -189,6 +197,9 @@ resume-note     RESUME_NOTE     CT_RESUME_NOTE      ct_is_onoff             -   
 command-memory  COMMAND_MEMORY  CT_COMMAND_MEMORY   ct_is_onoff             -        ignore
 raise-limit     RAISE_LIMIT     CT_RAISE_LIMIT      ct_is_onoff             -        ignore
 check-note      CHECK_NOTE      CT_CHECK_NOTE       ct_is_onoff             -        ignore
+wait-timing     WAIT_TIMING     CT_WAIT_TIMING      ct_is_onoff             -        ignore
+approval-note   APPROVAL_NOTE   CT_APPROVAL_NOTE    ct_is_onoff             -        ignore
+long-wait-after LONG_WAIT_AFTER CT_LONG_WAIT_AFTER  ct_is_seconds           -        ignore
 live            LIVE            CT_LIVE             ct_is_onoff             -        ignore
 "
 
@@ -322,11 +333,64 @@ ct_stats_name_width() {
   printf '%d' "$max"
 }
 
+# How long Claude waited, by kind, over the rows --stats selects that carry a
+# wait digest; nothing at all when none does. Its guard is the one stats()
+# applies to every pass, so no row counts here that the totals reject.
+#   $1 the history file
+_ct_stats_waited() {
+  local rows kind secs n label
+  rows="$(CT_STATS_SINCE="${CT_STATS_SINCE:-}" CT_STATS_PROJECT="${CT_STATS_PROJECT:-}" awk -F'\t' '
+    BEGIN { since = ENVIRON["CT_STATS_SINCE"]; want = ENVIRON["CT_STATS_PROJECT"] }
+    NF != 9 { next }
+    $2 !~ /^[0-9]{1,15}$/ || $3 !~ /^[0-9]{1,15}$/ || $4 !~ /^[0-9]{1,15}$/ ||
+    $5 !~ /^[0-9]{1,15}$/ || $6 !~ /^[0-9]{1,15}$/ { next }
+    $1 ~ /[[:space:]]/ { next }
+    since != "" && $1 "" < since "" { next }
+    want  != "" && (($7 != "" ? $7 : "-") "" != want "") { next }
+    {
+      c = split($9, entries, ",")
+      for (i = 1; i <= c; i++) {
+        if (split(entries[i], part, ":") != 3) continue
+        if (part[2] !~ /^[0-9]{1,15}$/ || part[3] !~ /^[0-9]{1,15}$/) continue
+        secs[part[1]] += part[2]; asked[part[1]] += part[3]
+      }
+    }
+    END {
+      # Only the three kinds are read back, so a name that is none of them adds
+      # nothing. Capped like the other accumulators, total included.
+      cap = 90000000000000000
+      split("question plan approval", kind, " ")
+      for (i = 1; i <= 3; i++) {
+        k = kind[i]
+        if (!asked[k]) continue
+        if (secs[k] > cap) secs[k] = cap
+        if (asked[k] > cap) asked[k] = cap
+        total += secs[k]
+        line[++m] = sprintf("%s %.0f %.0f", k, secs[k], asked[k])
+      }
+      if (!m) exit 0
+      if (total > cap) total = cap
+      printf "total %.0f 0\n", total
+      for (i = 1; i <= m; i++) print line[i]
+    }' "$1")"
+  [ -n "$rows" ] || return 0
+  while read -r kind secs n; do
+    if [ "$kind" = "total" ]; then
+      echo "  Claude waited   $(ct_format_duration "$secs")"
+    else
+      label="${kind}s"
+      printf '    %-13s %s  (%s asked)\n' "$label" "$(ct_format_duration "$secs")" "$n"
+    fi
+  done <<< "$rows"
+  return 0
+}
+
 # What the recorded sessions add up to.
 #
 # The history holds timings only, so everything here is arithmetic on six
-# numbers per session. Durations are formatted in the shell rather than in awk
-# because ct_format_duration already exists and should not be reimplemented.
+# numbers per session and its two digests. Durations are formatted in the shell
+# rather than in awk because ct_format_duration already exists and should not be
+# reimplemented.
 stats() {
   ct_load_config
 
@@ -367,12 +431,12 @@ $(CT_STATS_SINCE="${CT_STATS_SINCE:-}" CT_STATS_PROJECT="${CT_STATS_PROJECT:-}" 
   # digits or a YYYY-MM-DD shape before it ever reaches awk, but it is read
   # the same way regardless, so the two cannot drift back apart later.
   BEGIN { since = ENVIRON["CT_STATS_SINCE"]; want = ENVIRON["CT_STATS_PROJECT"] }
-  # Six to eight fields, the last two being optional columns a row carries
+  # Six to nine fields, the last three being optional columns a row carries
   # only when the setting that fills them was on. Widening the count alone
   # would weaken the check, so the timings are checked for being timings:
   # a partially written line usually still lands on some field count, and
   # only this catches that.
-  NF < 6 || NF > 8 { bad++; next }
+  NF < 6 || NF > 9 { bad++; next }
   # Bounded to 15 digits, not merely to digits. That still admits any real
   # duration -- 15 nines is over 31 million years of seconds -- while
   # keeping each individual value inside the exact-integer range of a
@@ -496,7 +560,7 @@ EOF
         # Read through ENVIRON rather than -v; see the totals pass above for
         # why -v is unsafe for a filter value.
         BEGIN { since = ENVIRON["CT_STATS_SINCE"] }
-        NF < 6 || NF > 8 { next }
+        NF < 6 || NF > 9 { next }
         $2 !~ /^[0-9]{1,15}$/ || $3 !~ /^[0-9]{1,15}$/ || $4 !~ /^[0-9]{1,15}$/ ||
         $5 !~ /^[0-9]{1,15}$/ || $6 !~ /^[0-9]{1,15}$/ { next }
         $1 ~ /[[:space:]]/ { next }
@@ -529,14 +593,15 @@ EOF
   [ "$bad" -gt 0 ] && echo "  $bad unreadable row(s) skipped; the file may have been edited by hand"
   echo "  total time      $(ct_format_duration "$total")"
   if [ "$total" -gt 0 ]; then
-    echo "  waiting         $(ct_format_duration "$waited")  ($(( waited * 100 / total ))% of it)"
+    echo "  you waited      $(ct_format_duration "$waited")  ($(( waited * 100 / total ))% of it)"
   else
-    echo "  waiting         $(ct_format_duration "$waited")"
+    echo "  you waited      $(ct_format_duration "$waited")"
   fi
   [ "$idle" -gt 0 ] && echo "  away            $(ct_format_duration "$idle")"
   echo "  turns           $turns"
   [ "$turns" -gt 0 ] && echo "  average wait    $(ct_format_duration "$(( waited / turns ))") per turn"
   [ "$failed" -gt 0 ] && echo "  failed tools    $failed"
+  _ct_stats_waited "$file"
   echo
   echo "  longest         ${maxwhen%%T*}  $(ct_format_duration "$maxd") over $maxturns turns"
   echo "  recorded from   ${first%%T*} to ${last%%T*}"
@@ -553,7 +618,7 @@ EOF
     # rejected there and accepted here would put seconds into a per-project
     # figure that the total it sits under does not count, so the breakdown
     # would exceed the whole.
-    NF < 6 || NF > 8 { next }
+    NF < 6 || NF > 9 { next }
     # Same 15-digit bound as the totals pass, and for the same reason: a
     # value long enough to overflow the 64-bit arithmetic of the shell
     # downstream is damage, not a duration.
@@ -622,7 +687,7 @@ ROWS
     # The same shared validity guard as the other two passes, plus one more
     # rule this pass alone needs: field 8 must actually be present, since a
     # row can be valid by the shared guard and still carry no tool digest.
-    NF < 6 || NF > 8 { next }
+    NF < 6 || NF > 9 { next }
     # Same 15-digit bound as the totals pass, and for the same reason.
     $2 !~ /^[0-9]{1,15}$/ || $3 !~ /^[0-9]{1,15}$/ || $4 !~ /^[0-9]{1,15}$/ ||
     $5 !~ /^[0-9]{1,15}$/ || $6 !~ /^[0-9]{1,15}$/ { next }
@@ -712,8 +777,8 @@ ROWS
   return 0
 }
 
-# Resolve the session a report is run from, and the format, zone and tool
-# timing it staged. The staged answers win over the config found from the
+# Resolve the session a report is run from, and the format, zone, tool timing
+# and wait timing it staged. The staged answers win over the config found from the
 # current directory, for the reason session_report gives. The caller declares
 # `local CT_TZ="$CT_TZ"` first, so the zone set here does not outlive it.
 # Returns 2 with a message on stderr when there is no session id, and 1 when
@@ -727,6 +792,7 @@ _ct_report_session() {
     return 2
   fi
   _CT_R_TIMING="$CT_TOOL_TIMING"
+  _CT_R_WAITING="$CT_WAIT_TIMING"
   _CT_R_FMT="$CT_CONTEXT_FORMAT"
   if [ ! -r "$_CT_R_BASE" ]; then
     if [ "$CT_JSON" = "1" ]; then
@@ -737,12 +803,154 @@ _ct_report_session() {
     return 1
   fi
   ct_read_flag_var "$_CT_R_SID" tooltiming; _CT_R_TIMING="${_CT_FLAG:-$CT_TOOL_TIMING}"
+  ct_read_flag_var "$_CT_R_SID" waittiming; _CT_R_WAITING="${_CT_FLAG:-$CT_WAIT_TIMING}"
   ct_read_flag_var "$_CT_R_SID" ctxfmt;     _CT_R_FMT="${_CT_FLAG:-$CT_CONTEXT_FORMAT}"
   if [ -e "${_CT_R_BASE}.tz" ]; then
     ct_read_flag_var "$_CT_R_SID" tz
     CT_TZ="$_CT_FLAG"
   fi
   return 0
+}
+
+# ct_turn_split as a report shows it. What the session is not measuring is not
+# shown apart: its time goes back into the rest.
+#   $1 the state file   $2 now   $3 tool timing   $4 wait timing
+_ct_report_split() {
+  ct_turn_split "$1" "$2"
+  if [ "$3" != "on" ] && [ "$_CT_SPLIT_TOOLS" != "-" ]; then
+    _CT_SPLIT_REST=$(( _CT_SPLIT_REST + _CT_SPLIT_TOOLS ))
+    _CT_SPLIT_TOOLS="-"
+  fi
+  if [ "$4" != "on" ]; then
+    _CT_SPLIT_REST=$(( _CT_SPLIT_REST + _CT_SPLIT_WAIT ))
+    _CT_SPLIT_WAIT=0
+  fi
+  return 0
+}
+
+# A line per kind of prompt the main conversation saw, and under the approvals
+# what they were for, the five with most time.
+#
+# These are plain sums of their own waits, so they can add up to more than
+# "waited on you", which is a union clipped to turns: two prompts open at once
+# count twice here and once there, and a wait outside every turn only here.
+#   $1 the state file   $2 ct_wait_summary's rows
+_ct_print_waits() {
+  local base="$1" summary="$2" labels kind row who asked denied unmeasured total median longest
+  local value note label ms n width=12 shown=0 more=0
+  labels="$(ct_wait_labels "$base")"
+  while IFS=$'\t' read -r label ms n; do
+    [ -n "$label" ] || continue
+    shown=$(( shown + 1 ))
+    if [ "$shown" -le 5 ] && [ "${#label}" -gt "$width" ]; then width=${#label}; fi
+  done <<< "$labels"
+  for kind in question plan approval; do
+    while IFS=$'\t' read -r row who asked denied unmeasured total median longest; do
+      if [ "$row" != "$kind" ] || [ "$who" != "main" ]; then continue; fi
+      value="-"; note=""
+      if [ "$asked" -gt 0 ]; then
+        value="$(ct_format_duration $(( total / 1000 )))"
+        note="$asked asked"
+      fi
+      [ "$denied" -eq 0 ] || note="$note, $denied denied"
+      [ "$unmeasured" -eq 0 ] || note="${note:+$note, }$unmeasured not measured"
+      if [ "$asked" -gt 0 ]; then
+        [ "$kind" != "approval" ] || note="$note, typical $(ct_format_duration $(( median / 1000 )))"
+        note="$note, longest $(ct_format_duration $(( longest / 1000 )))"
+      fi
+      printf '      %-*s %-6s %s\n' "$(( width + 2 ))" "${kind}s" "$value" "$note"
+      [ "$kind" = "approval" ] || continue
+      shown=0
+      while IFS=$'\t' read -r label ms n; do
+        [ -n "$label" ] || continue
+        shown=$(( shown + 1 ))
+        if [ "$shown" -gt 5 ]; then more=$(( more + 1 )); continue; fi
+        note="$n times"
+        [ "$n" -ne 1 ] || note="1 time"
+        printf '        %-*s %-6s %s\n' "$width" "$label" "$(ct_format_duration $(( ms / 1000 )))" "$note"
+      done <<< "$labels"
+      [ "$more" -eq 0 ] || printf '        +%s more\n' "$more"
+    done <<< "$summary"
+  done
+  return 0
+}
+
+# Where the turn time went, for --session. Nothing at all when no prompt was
+# recorded and tool timing is off: turn time alone says nothing "you waited"
+# does not. A line without data is left out.
+#   $1 the state file   $2 now   $3 tool timing   $4 wait timing
+_ct_print_split() {
+  local base="$1" now="$2" timing="$3" waiting="$4"
+  local summary="" kind who asked denied unmeasured total median longest
+  local main=0 main_asked=0 sub="" sub_ms=0 sub_unmeasured=0 value note rest
+  [ "$waiting" != "on" ] || summary="$(ct_wait_summary "$base")"
+  [ "$timing" = "on" ] || [ -n "$summary" ] || return 0
+  _ct_report_split "$base" "$now" "$timing" "$waiting"
+
+  while IFS=$'\t' read -r kind who asked denied unmeasured total median longest; do
+    case "$who" in
+      main) main=1; main_asked=$(( main_asked + asked )) ;;
+      sub)
+        sub_ms=$(( sub_ms + total )); sub_unmeasured=$(( sub_unmeasured + unmeasured ))
+        if [ "$asked" -gt 0 ]; then
+          note="$asked $kind"
+          [ "$asked" -eq 1 ] || note="${note}s"
+          sub="${sub:+$sub, }$note"
+        fi
+        ;;
+    esac
+  done <<< "$summary"
+
+  printf '  %-15s %s\n' "turn time" "$(ct_format_duration "$_CT_SPLIT_TURN")"
+  [ "$_CT_SPLIT_TOOLS" = "-" ] \
+    || printf '    %-15s %s\n' "tools running" "$(ct_format_duration "$_CT_SPLIT_TOOLS")"
+
+  if [ "$main" = "1" ]; then
+    value="-"
+    [ "$main_asked" -eq 0 ] || value="$(ct_format_duration "$_CT_SPLIT_WAIT")"
+    printf '    %-15s %s\n' "waited on you" "$value"
+    _ct_print_waits "$base" "$summary"
+  fi
+
+  rest="model, hooks, auto-mode checks"
+  [ "$waiting" = "on" ] || rest="waiting on you, $rest"
+  [ "$_CT_SPLIT_TOOLS" != "-" ] || rest="tools, $rest"
+  printf '    %-15s %-7s %s\n' "everything else" "$(ct_format_duration "$_CT_SPLIT_REST")" "$rest"
+
+  # Outside the split: a subagent's prompt can overlap a running call, or fall
+  # after the turn that started it.
+  note="$sub"
+  [ -z "$note" ] || note="$note, $(ct_format_duration $(( sub_ms / 1000 )))"
+  [ "$sub_unmeasured" -eq 0 ] || note="${note:+$note, }$sub_unmeasured not measured"
+  [ -z "$note" ] || printf '  %-17s %s\n' "subagent prompts" "$note"
+  return 0
+}
+
+# The same figures as one JSON object, null when waits are not being measured.
+#   $1 the state file   $2 now   $3 tool timing   $4 wait timing
+_ct_waited_json() {
+  [ "$4" = "on" ] || { echo null; return 0; }
+  _ct_report_split "$1" "$2" "$3" "$4"
+  jq -n -c --argjson turn "$_CT_SPLIT_TURN" --arg tools "$_CT_SPLIT_TOOLS" \
+     --argjson waited "$_CT_SPLIT_WAIT" --argjson rest "$_CT_SPLIT_REST" \
+     --arg summary "$(ct_wait_summary "$1")" --arg labels "$(ct_wait_labels "$1")" '
+    def rows: split("\n") | map(select(length > 0) | split("\t"));
+    def secs: tonumber / 1000 | floor;
+    ($summary | rows) as $rows
+    | def kind($k):
+        ([$rows[] | select(.[0] == $k and .[1] == "main")][0] // [$k, "main", "0", "0", "0", "0", "0", "0"]) as $r
+        | ($r[2] | tonumber) as $asked
+        | {asked: $asked, denied: ($r[3] | tonumber), unmeasured: ($r[4] | tonumber), secs: ($r[5] | secs),
+           typical_secs: (if $asked > 0 then $r[6] | secs else null end),
+           longest_secs: (if $asked > 0 then $r[7] | secs else null end)};
+    [$rows[] | select(.[1] == "sub")] as $sub
+    | {turn_secs: $turn, tools_secs: (if $tools == "-" then null else ($tools | tonumber) end),
+       waited_secs: $waited, rest_secs: $rest,
+       kinds: {question: kind("question"), plan: kind("plan"), approval: kind("approval")},
+       labels: [$labels | rows[] | {label: .[0], secs: (.[1] | secs), asked: (.[2] | tonumber)}],
+       subagents: {asked: ([$sub[] | .[2] | tonumber] | add // 0),
+                   unmeasured: ([$sub[] | .[4] | tonumber] | add // 0),
+                   secs: (([$sub[] | .[5] | tonumber] | add // 0) / 1000 | floor)}}'
 }
 
 # The live figures for the session this is run from. Claude Code puts the
@@ -775,8 +983,9 @@ session_report() {
     echo "  elapsed         $(ct_format_duration $(( now - _CT_START )))"
   fi
   echo "  turns           $_CT_TURNS"
-  echo "  waiting         $(ct_format_duration "$_CT_WAIT")"
+  echo "  you waited      $(ct_format_duration "$_CT_WAIT")"
   echo "  away            $(ct_format_duration "$_CT_IDLE")"
+  _ct_print_split "$base" "$now" "$tooltiming" "$_CT_R_WAITING"
   if [ -e "${base}.closed" ]; then
     echo "  current turn    none open"
   else
@@ -811,6 +1020,7 @@ session_report() {
 # The timeline as rows for jq: the turnlog's nine fields plus the start and
 # end in local ISO 8601, and the open turn last. Lines that are not whole are
 # skipped; a torn append must not become a turn.
+# ct_turn_split in lib/waits.sh has its own copy of the rule for a whole line.
 _ct_turn_rows() {
   local base="$1" now="$2" want_iso="${3:-1}" n start end secs tools tsecs slow hb how f whole
   local iso='%Y-%m-%dT%H:%M:%S%z' start_iso="-" end_iso="-"
@@ -863,7 +1073,7 @@ _ct_turns_json() {
 }
 
 _ct_session_json() {
-  local base="$1" now="$2" timing="$3" turns current="null" start secs slowest checks
+  local base="$1" now="$2" timing="$3" turns current="null" start secs slowest checks waited
   command -v jq >/dev/null 2>&1 || { echo "--json needs jq." >&2; return 2; }
   turns="$(_ct_turns_json "$base" "$now")" || turns='[]'
   if [ ! -e "${base}.closed" ]; then
@@ -885,7 +1095,8 @@ _ct_session_json() {
   checks="$(ct_checks_rows "$base" "$PWD" | sort -t "$(printf '\t')" -k1,1nr | jq -R -s -c '
     [split("\n")[] | select(length > 0) | split("\t")
      | {key: .[3], outcome: .[1], at: (.[0] | tonumber), changed: (if .[2] == "-" then null else (.[2] | tonumber) end)}]')" || checks="[]"
-  jq -n --argjson checks "${checks:-[]}" --argjson start "$_CT_START" --arg start_local "$(ct_format_epoch "$_CT_START" '%Y-%m-%dT%H:%M:%S%z' 2>/dev/null)" \
+  waited="$(_ct_waited_json "$base" "$now" "$timing" "$_CT_R_WAITING")" || waited=null
+  jq -n --argjson claude_waited "${waited:-null}" --argjson checks "${checks:-[]}" --argjson start "$_CT_START" --arg start_local "$(ct_format_epoch "$_CT_START" '%Y-%m-%dT%H:%M:%S%z' 2>/dev/null)" \
      --argjson now "$now" --argjson turn_count "$_CT_TURNS" --argjson waiting "$_CT_WAIT" \
      --argjson away "$_CT_IDLE" --argjson current "$current" --arg timing "$timing" \
      --argjson slowest "$slowest" --argjson turns "$turns" '
@@ -896,6 +1107,7 @@ _ct_session_json() {
      current_turn: $current, tool_timing: ($timing == "on"),
      slowest_tools: $slowest,
      checks: $checks,
+     claude_waited: $claude_waited,
      turns: $turns}'
 }
 
@@ -945,7 +1157,7 @@ turns_report() {
 # torn append must not become a call.
 pane_report() {
   local now rc base sid project session="null" calls told commands history rows
-  local config doctor_lines config_file project_config schema
+  local config doctor_lines config_file project_config schema approvals=""
   local t_flag t_key t_var t_validator t_sentinel t_empty pinned
   local CT_TZ="${CT_TZ:-}"
   command -v jq >/dev/null 2>&1 || { echo "--pane needs jq." >&2; return 2; }
@@ -1014,15 +1226,20 @@ pane_report() {
   rows=""
   case "$project" in
     ''|-) project="" ;;
-    *) rows="$(ct_command_stats "$(ct_commands_path)" "$project")" ;;
+    *)
+      rows="$(ct_command_stats "$(ct_commands_path)" "$project")"
+      ct_waits_path_var
+      approvals="$(ct_wait_stats "$_CT_WAITS_PATH" "$project")"
+      ;;
   esac
+  approvals="$(_ct_approvals_json "$approvals" "")" || approvals="[]"
   commands="$(printf '%s\n' "$rows" | jq -R -s -c '
     [split("\n")[] | select(length > 0) | split("\t") | select(length >= 8)
      | {key: .[0], runs: (.[1] | tonumber), median_ms: (.[2] | tonumber), last_ms: (.[3] | tonumber),
         failed: (.[4] | tonumber), stopped: (.[5] | tonumber), limit_ms: (.[6] | tonumber), max_ms: (.[7] | tonumber)}]')" || commands="[]"
   # The file is capped at HISTORY_LIMIT lines; the tail keeps a hand-grown one cheap.
   history="$( { tail -n 400 "$(ct_history_path)" 2>/dev/null || :; } | jq -R -s -c '
-    [split("\n")[] | split("\t") | select(length >= 6 and length <= 8)
+    [split("\n")[] | split("\t") | select(length >= 6 and length <= 9)
      | [.[1:6][] | tonumber? // null] as $n | select(($n | index(null)) == null)
      | {when: .[0], secs: $n[0], turns: $n[1], waited: $n[2], idle: $n[3], failed: $n[4],
         project: (if (.[6] // "-") == "-" or .[6] == "" then null else .[6] end)}]')" || history="[]"
@@ -1030,16 +1247,18 @@ pane_report() {
      --arg project_config "$project_config" \
      --argjson now "$now" --arg project "$project" --argjson session "${session:-null}" \
      --argjson calls "${calls:-[]}" --argjson told "${told:-[]}" --argjson commands "${commands:-[]}" \
-     --argjson history "${history:-[]}" --arg tz "$CT_TZ" --arg zone "$(ct_zone 2>/dev/null)" \
+     --argjson history "${history:-[]}" --argjson approvals "${approvals:-[]}" --arg tz "$CT_TZ" --arg zone "$(ct_zone 2>/dev/null)" \
      --arg slow "$CT_SLOW_TOOL_AFTER" --arg timing "$CT_TOOL_TIMING" --arg memory "$CT_COMMAND_MEMORY" \
-     --arg raise "$CT_RAISE_LIMIT" --arg check "$CT_CHECK_NOTE" '
+     --arg raise "$CT_RAISE_LIMIT" --arg check "$CT_CHECK_NOTE" \
+     --arg waits "$CT_WAIT_TIMING" --arg approval "$CT_APPROVAL_NOTE" --arg longwait "$CT_LONG_WAIT_AFTER" '
     {now: $now, project: (if $project == "" then null else $project end), session: $session,
-     calls: $calls, told: $told, commands: $commands, history: $history,
+     calls: $calls, told: $told, commands: $commands, approvals: $approvals, history: $history,
      config: $config, config_file: $config_file,
      project_config: (if $project_config == "" then null else $project_config end), doctor: $doctor,
      settings: {tz: (if $tz == "" then null else $tz end), zone: $zone,
                 slow_tool_after: ($slow | tonumber? // 0), tool_timing: $timing,
-                command_memory: $memory, raise_limit: $raise, check_note: $check}}'
+                command_memory: $memory, raise_limit: $raise, check_note: $check,
+                wait_timing: $waits, approval_note: $approval, long_wait_after: ($longwait | tonumber? // 0)}}'
 }
 
 # The median and last columns of one row of the commands report, into
@@ -1056,11 +1275,46 @@ commands_times() {
   fi
 }
 
+# ct_wait_stats's rows as the approvals array --commands --json and --pane give.
+#   $1 the rows   $2 "all" when each row starts with its project
+_ct_approvals_json() {
+  printf '%s\n' "$1" | jq -R -s -c --arg mode "$2" '
+    [split("\n")[] | select(length > 0) | split("\t")
+     | (if $mode == "all" then {project: .[0]} else {} end) as $p
+     | (if $mode == "all" then .[1:] else . end)
+     | $p + {label: .[0], asked: (.[1] | tonumber), denied: (.[2] | tonumber),
+             typical_ms: (.[3] | tonumber), longest_ms: (.[4] | tonumber), last: (.[5] | tonumber)}]'
+}
+
+# The second table of --commands: what was asked for approval, and how long the
+# answers took.
+#   $1 ct_wait_stats's rows   $2 "all" when each row starts with its project
+_ct_print_approvals() {
+  local rows="$1" mode="$2" proj label asked denied med max last kw=7 pw=7 head=""
+  # A single project's rows are one field short; the missing name is put in
+  # front so that one read serves both.
+  [ "$mode" = "all" ] || rows="$(awk '{ print "-\t" $0 }' <<< "$rows")"
+  while IFS=$'\t' read -r proj label _; do
+    [ "${#proj}" -gt "$pw" ] && pw="${#proj}"
+    [ "${#label}" -gt "$kw" ] && kw="${#label}"
+  done <<< "$rows"
+  echo "  approvals"
+  [ "$mode" != "all" ] || head="$(printf "%-${pw}s  " "project")"
+  printf "  %s%-${kw}s %5s %6s %9s %9s  %s\n" "$head" "command" "asked" "denied" "typical" "longest" "last asked"
+  while IFS=$'\t' read -r proj label asked denied med max last; do
+    [ "$mode" != "all" ] || head="$(printf "%-${pw}s  " "$proj")"
+    printf "  %s%-${kw}s %5s %6s %9s %9s  %s\n" "$head" "$label" "$asked" "$denied" \
+      "$(ct_format_duration $(( med / 1000 )))" "$(ct_format_duration $(( max / 1000 )))" \
+      "$(ct_format_epoch "$last" '%Y-%m-%d')"
+  done <<< "$rows"
+  return 0
+}
+
 # What the duration memory knows: per command, how many runs, the median, the
 # last and the failures, for this directory's project unless --project names
-# another or "all".
+# another or "all". Under it, the approvals of the same projects.
 commands_report() {
-  local file project mode="" rows key runs med last failed proj kw=7 pw=7
+  local file project mode="" rows approvals key runs med last failed proj kw=7 pw=7
   ct_load_config "$PWD"
   file="$(ct_commands_path)"
   if [ "$CT_COMMANDS_ALL" = "1" ]; then
@@ -1074,7 +1328,7 @@ commands_report() {
   if [ -z "$mode" ] && { [ -z "$project" ] || [ "$project" = "-" ]; }; then
     if [ "$CT_JSON" = "1" ]; then
       command -v jq >/dev/null 2>&1 || { echo "--json needs jq." >&2; return 2; }
-      jq -n '{project: null, all: false, commands: []}'
+      jq -n '{project: null, all: false, commands: [], approvals: []}'
       return $?
     fi
     echo "Commands are kept per project, and this directory is not in one."
@@ -1082,15 +1336,19 @@ commands_report() {
     return 0
   fi
   rows="$(ct_command_stats "$file" "$project" "$mode")"
+  ct_waits_path_var
+  approvals="$(ct_wait_stats "$_CT_WAITS_PATH" "$project" "$mode")"
   if [ "$CT_JSON" = "1" ]; then
     command -v jq >/dev/null 2>&1 || { echo "--json needs jq." >&2; return 2; }
     # project is only ever a name; the all-projects mode says so in all.
-    printf '%s\n' "$rows" | jq -R -s --arg project "$project" --arg mode "$mode" '
+    printf '%s\n' "$rows" | jq -R -s --arg project "$project" --arg mode "$mode" \
+      --argjson approvals "$(_ct_approvals_json "$approvals" "$mode")" '
       {project: (if $mode == "all" then null else $project end), all: ($mode == "all"),
        commands: [split("\n")[] | select(length > 0) | split("\t")
          | if $mode == "all"
            then {project: .[0], key: .[1], runs: (.[2] | tonumber), median_ms: (.[3] | tonumber), last_ms: (.[4] | tonumber), failed: (.[5] | tonumber), stopped: (.[6] | tonumber), limit_ms: (.[7] | tonumber), max_ms: (.[8] | tonumber)}
-           else {key: .[0], runs: (.[1] | tonumber), median_ms: (.[2] | tonumber), last_ms: (.[3] | tonumber), failed: (.[4] | tonumber), stopped: (.[5] | tonumber), limit_ms: (.[6] | tonumber), max_ms: (.[7] | tonumber)} end]}'
+           else {key: .[0], runs: (.[1] | tonumber), median_ms: (.[2] | tonumber), last_ms: (.[3] | tonumber), failed: (.[4] | tonumber), stopped: (.[5] | tonumber), limit_ms: (.[6] | tonumber), max_ms: (.[7] | tonumber)} end],
+       approvals: $approvals}'
     return $?
   fi
   if [ "$mode" = "all" ]; then
@@ -1101,10 +1359,14 @@ commands_report() {
   echo
   if [ "$CT_COMMAND_MEMORY" != "on" ]; then
     echo "  COMMAND_MEMORY is off; turn it on with /timestamps:configure to start recording."
-    [ -n "$rows" ] && echo
+    [ -n "$rows$approvals" ] && echo
   fi
   if [ -z "$rows" ]; then
-    echo "  Nothing recorded yet."
+    if [ -n "$approvals" ]; then
+      _ct_print_approvals "$approvals" "$mode"
+    else
+      echo "  Nothing recorded yet."
+    fi
     return 0
   fi
   # Columns as wide as their longest entry, so a long key does not push the
@@ -1130,6 +1392,10 @@ commands_report() {
       printf "  %-${kw}s %5s %9s %9s %7s %8s\n" "$key" "$runs" \
         "$_CT_CMD_MEDIAN" "$_CT_CMD_NEWEST" "$failed" "$stopped"
     done <<< "$rows"
+  fi
+  if [ -n "$approvals" ]; then
+    echo
+    _ct_print_approvals "$approvals" "$mode"
   fi
   return 0
 }
@@ -1258,6 +1524,9 @@ doctor() {
   echo "  command memory  $CT_COMMAND_MEMORY, $cm_runs runs recorded, $cm_write"
   echo "  raise limit     $CT_RAISE_LIMIT"
   echo "  check note      $CT_CHECK_NOTE"
+  echo "  wait timing     $CT_WAIT_TIMING"
+  echo "  approval note   $CT_APPROVAL_NOTE"
+  echo "  long wait note  $([ "$CT_LONG_WAIT_AFTER" -gt 0 ] 2>/dev/null && echo "after ${CT_LONG_WAIT_AFTER}s" || echo "off")"
   echo
 
   echo "State"
@@ -1406,8 +1675,8 @@ HISTORY_LIMIT=$CT_HISTORY_LIMIT
 PROJECTS=$CT_PROJECTS
 
 # Tell Claude the local time each prompt was sent. false also silences the
-# heartbeat, slow tool, slow commands, resumption and time-awareness pointer
-# notes.
+# heartbeat, slow tool, slow commands, approval, long wait, resumption and
+# time-awareness pointer notes.
 INJECT_CONTEXT=$CT_INJECT_CONTEXT
 
 # Tell Claude how long the open turn has run, every this many seconds. 0 disables.
@@ -1436,6 +1705,18 @@ RAISE_LIMIT=$CT_RAISE_LIMIT
 # in the command) and tell it, after a commit, a push or a pull request,
 # which of them failed or have had files change since they ran.
 CHECK_NOTE=$CT_CHECK_NOTE
+
+# Measure how long approvals, questions and plans wait for an answer, remember
+# it and report it.
+WAIT_TIMING=$CT_WAIT_TIMING
+
+# Tell Claude, when a session starts, which commands often ask for approval in
+# this project. Needs WAIT_TIMING, and INJECT_CONTEXT=false silences it.
+APPROVAL_NOTE=$CT_APPROVAL_NOTE
+
+# Tell Claude when an answer took this many seconds or more. 0 disables. Needs
+# WAIT_TIMING, and INJECT_CONTEXT=false silences it.
+LONG_WAIT_AFTER=$CT_LONG_WAIT_AFTER
 
 # Claude Code only: a ticking turn clock in the footer, and a slow tool's time
 # while it runs past its usual time. Display only.
@@ -1692,6 +1973,9 @@ show_config() {
   echo "  Command memory  $CT_COMMAND_MEMORY"
   echo "  Raise limit     $CT_RAISE_LIMIT"
   echo "  Check note      $CT_CHECK_NOTE"
+  echo "  Wait timing     $CT_WAIT_TIMING"
+  echo "  Approval note   $CT_APPROVAL_NOTE"
+  echo "  Long wait after $CT_LONG_WAIT_AFTER s"
   echo "  Live layer      $CT_LIVE"
   echo
   echo -n "  Preview         "; preview

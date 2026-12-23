@@ -726,10 +726,14 @@ ct_turn_open() {
 # Close a turn, by session id rather than by path, so no caller has to know the
 # layout. Idempotent: a hook can cause the model to run again, so a turn seeing
 # two closes is a case to survive rather than one to assume away.
+#
+# No prompt of the main conversation outlives its turn, so one still open here
+# was never answered by a call. Needs lib/waits.sh sourced as well.
 ct_turn_close() {
   local sid="${1:-}" ended="${2:-0}" how="${3:-stop}" timing="${4:-}" base
   ct_state_file_var "$sid" || return 0
   base="$_CT_STATE_FILE"
+  ct_ask_settle "$sid" main unmeasured ""
   ct_close_turn "$base" "$ended" "$how" "$timing"
   return 0
 }
@@ -928,7 +932,7 @@ ct_take_away() {
 }
 
 # Note that a message was drawn. Read by the prompt and session-end hooks to
-# close a turn that ended in an interrupt rather than a Stop.
+# close a turn that no Stop or Interrupt ever ended.
 ct_note_message() {
   local sid="${1:-}" now="${2:-0}" base
   ct_state_file_var "$sid" || return 0
@@ -1122,7 +1126,7 @@ ct_command_stats() {
 # Keep a note that was sent to the model, for the pane's "Told Claude" tab:
 # when, what kind, and the sentence itself.
 #   $1 session id   $2 kind (slow, stopped, turn, checks, raised, usual,
-#   resume)   $3 the note   $4 "force" to skip the staged LIVE switch
+#   resume, approvals, waited)   $3 the note   $4 "force" to skip the staged LIVE switch
 # The pane is the live layer's, so LIVE=off keeps nothing. A hook that runs
 # before any prompt has staged that switch (session start) has the config
 # loaded and decides for itself, then passes "force".
@@ -1348,6 +1352,15 @@ ct_raise_limit_var() {
   return 0
 }
 
+# A label read from disk goes to the model as it stands, so it is made safe
+# first: control characters dropped, 60 characters at most. Assigns _CT_LABEL,
+# so that a list of labels forks nothing.
+#   $1 the label
+ct_label_var() {
+  _CT_LABEL="${1//[[:cntrl:]]/}"
+  _CT_LABEL="${_CT_LABEL:0:60}"
+}
+
 # The sentence telling the model which commands are usually slow in this
 # project, or nothing. At most three, in two kinds:
 #
@@ -1377,6 +1390,7 @@ ct_slow_commands_note() {
     case "$med" in ''|*[!0-9]*) continue ;; esac
     case "$stopped" in ''|*[!0-9]*) stopped=0 ;; esac
     case "$lim" in ''|*[!0-9]*) lim=0 ;; esac
+    ct_label_var "$key"; key="$_CT_LABEL"
     if [ "$runs" -ge 3 ]; then
       entry="$key ~$(ct_format_duration $(( med / 1000 )))"
       if [ "$stopped" -gt 0 ]; then

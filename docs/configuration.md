@@ -200,19 +200,22 @@ cannot run anything.
 | `CONTEXT_FORMAT` | `24h` | Same values, for the time Claude is told |
 | `MARKER` | `[{%date }%time{ %elapsed}{ · %tool}]` | The marker's layout. `%time`, `%elapsed`, `%tool` and `%date` are the parts, a `{...}` group holds at least one part and disappears when every part inside it is empty, and groups do not nest |
 | `ELAPSED` | `on` | Show how long the turn took |
-| `INJECT_CONTEXT` | `true` | Tell Claude the local time each prompt was sent. `false` also silences the heartbeat, slow tool, slow commands, resumption and time-awareness pointer notes |
+| `INJECT_CONTEXT` | `true` | Tell Claude the local time each prompt was sent. `false` also silences the heartbeat, slow tool, slow commands, approval, long wait, resumption and time-awareness pointer notes |
 | `HEARTBEAT_AFTER` | `900` | Tell Claude how long the open turn has run, once per this many seconds, at the first tool result after each interval; a single long tool call produces one note when it finishes. `0` disables, and `INJECT_CONTEXT=false` silences it too |
 | `SLOW_TOOL_AFTER` | `60` | Tell Claude when one tool call took at least this many seconds. `0` disables, and `INJECT_CONTEXT=false` silences it too |
 | `RESUME_NOTE` | `on` | Tell Claude, when a session starts, how long ago this conversation or project was last active. `INJECT_CONTEXT=false` silences it too |
 | `CHECK_NOTE` | `on` | Keep track of the checks Claude runs in a session (tests, linters, type checkers and builds, recognised by the words in the command) and tell it, after a commit, a push or a pull request, which of them failed or have had files change since they ran. `setup.sh --session` lists them all. `INJECT_CONTEXT=false` silences it |
 | `RAISE_LIMIT` | `on` | Before a Bash call runs, raise its time limit when the command memory says it would be stopped: to one and a half times the longest run seen in this project, or twice the limit it was last stopped at, up to Claude Code's own maximum. Claude is told each time. It never lowers a limit and never approves a call. Needs `COMMAND_MEMORY=on`; `INJECT_CONTEXT=false` switches it off too, since the plugin does not change a call it may not mention |
-| `COMMAND_MEMORY` | `on` | Remember how long each Bash command takes in each project, by a short key such as `npm test`, and tell Claude at session start which are usually slow or keep being stopped at their time limit. Only a call that one command accounts for is remembered. `INJECT_CONTEXT=false` silences the note, not the recording |
+| `COMMAND_MEMORY` | `on` | Remember how long each Bash command takes in each project, by a short key such as `npm test`, and tell Claude at session start which are usually slow or keep being stopped at their time limit. Only a call that one command accounts for is remembered. `INJECT_CONTEXT=false` silences the note, not the recording. `off` does not stop `WAIT_TIMING` from keeping the short names of commands that asked for approval |
+| `WAIT_TIMING` | `on` | Claude Code only: measure how long approvals, questions and plans wait for an answer, remember it and [report it](reports.md#time-claude-waited-on-you) |
+| `APPROVAL_NOTE` | `on` | At session start, tell Claude which commands often ask for approval in this project. Needs `WAIT_TIMING=on`; `INJECT_CONTEXT=false` silences it |
+| `LONG_WAIT_AFTER` | `900` | Tell Claude when an answer took this many seconds or more, `0` disables. Needs `WAIT_TIMING=on`; `INJECT_CONTEXT=false` silences it |
 | `LIVE` | `on` | Claude Code only: the `/timestamps` pane, a ticking turn clock among the footer's labels, and, when a running tool passes its usual time or `SLOW_TOOL_AFTER`, its time under the tool call (Bash, in the terminal) or in a line above the prompt. Display only; nothing is sent to Claude |
 | `SLOW_AFTER` | `60` | With `TOOL_TIMING=on` and `%tool` in `MARKER`, name the slowest tool past this many seconds, `0` disables |
 | `IDLE_AFTER` | `3600` | Mark a gap this long between messages, `0` disables |
 | `DATE_ROLLOVER` | `on` | Show the date on the first message after midnight |
 | `SUMMARY` | `on` | Report session totals on exit. Independent of `HISTORY`: both read the same counters, which are kept either way |
-| `SUBAGENTS` | `on` | Stamp subagent messages as well. Also decides whether a subagent is told about its own slow tool calls |
+| `SUBAGENTS` | `on` | Stamp subagent messages as well. Also decides whether a subagent is told about its own slow tool calls and long waits |
 | `TOOL_TIMING` | `off` | Record what each tool call cost and name the slowest |
 | `HISTORY` | `on` | Record each finished session, for `/timestamps:configure` and `--stats`. Independent of `SUMMARY` |
 | `HISTORY_LIMIT` | `200` | How many recorded sessions to keep, 1 or more; `HISTORY=off` keeps none |
@@ -247,11 +250,14 @@ notes, `COMMAND_MEMORY` and `CHECK_NOTE` are on by default and `TOOL_TIMING` is 
 `TOOL_TIMING=off` together brings back the free path,
 where the hook exits before it reads the payload. Claude Code reports how long
 each call took, so the plugin no longer times them itself, but the hook that
-records the number still runs on every call.
+records the number still runs on every call. A hook also runs each time a prompt
+appears; `WAIT_TIMING=off` stops the measuring, and the hook then exits without
+recording anything. While a prompt is open in any session on the machine, the
+per-call hook reads every payload.
 
-Those timings cover the call alone. Time a permission prompt spent waiting for
-you is not counted against the tool, so a slow turn you spent deciding through
-will show its duration without naming a culprit.
+Those timings cover the call alone: time a permission prompt spent waiting for
+you is not counted against the tool. `WAIT_TIMING` measures that time
+separately, and [the reports](reports.md#time-claude-waited-on-you) show it.
 
 Alongside the config, the plugin writes `~/.claude/claude-timestamp.facts.json`
 at the start of every session. It holds what cannot be worked out by reading

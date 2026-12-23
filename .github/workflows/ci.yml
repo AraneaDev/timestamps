@@ -79,7 +79,8 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ needs.docs-scope.outputs.docs_only == 'true' && 'ubuntu-latest' || matrix.os }}
-    timeout-minutes: 15
+    # A Windows run took up to 686 seconds before the waiting tests were added.
+    timeout-minutes: 25
     defaults:
       run:
         # Windows runners default to PowerShell; the plugin is bash throughout,
@@ -168,7 +169,7 @@ jobs:
 
       - name: Syntax check
         run: |
-          for f in hooks/scripts/*.sh hooks/scripts/lib/*.sh tests/run.sh \
+          for f in hooks/scripts/*.sh hooks/scripts/lib/*.sh tests/*.sh \
                    tools/*.sh tools/screenshots/*.sh \
                    .githooks/pre-push .githooks/pre-commit .githooks/commit-msg; do
             bash -n "$f"
@@ -207,6 +208,7 @@ jobs:
             hooks/scripts/*.sh \
             hooks/scripts/lib/*.sh \
             tests/run.sh \
+            tests/waiting-notes.sh \
             tools/check-docs.sh \
             tools/check-commit-title.sh \
             tools/live-e2e.sh \
