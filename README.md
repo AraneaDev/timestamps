@@ -11,7 +11,7 @@
 [![Release](https://img.shields.io/github/v/release/AraneaDev/timestamps?label=release)](https://github.com/AraneaDev/timestamps/releases)
 [![Tool page](https://img.shields.io/badge/tool%20page-aranea.dev-0b7285)](https://aranea.dev/tools/timestamps)
 [![CI](https://github.com/AraneaDev/timestamps/actions/workflows/ci.yml/badge.svg)](https://github.com/AraneaDev/timestamps/actions/workflows/ci.yml)
-[![Tests](https://img.shields.io/badge/tests-2018%20passing-2b8a3e)](tests/run.sh)
+[![Tests](https://img.shields.io/badge/tests-2020%20passing-2b8a3e)](tests/run.sh)
 [![License](https://img.shields.io/github/license/AraneaDev/timestamps?label=license&color=yellow)](./LICENSE)
 [![Language](https://img.shields.io/github/languages/top/AraneaDev/timestamps)](https://github.com/AraneaDev/timestamps)
 [![Last commit](https://img.shields.io/github/last-commit/AraneaDev/timestamps?label=last%20commit)](https://github.com/AraneaDev/timestamps/commits/main)

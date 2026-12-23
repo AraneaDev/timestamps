@@ -71,28 +71,42 @@ test('the keys are on the last row of the room, and every tab keeps its digit at
   }
 })
 
-test('overview: the headline figures, each over its label', () => {
-  const drawn = draw(at('overview'))
-  expect(said(drawn[5] ?? '')).toBe(' 50m00s 3 35m00s 10m00s 7 1 1 7m11s')
-  expect(said(drawn[6] ?? '')).toBe(' session turns you waited away slow calls stopped failed Claude waited')
-  for (const [figure, label] of [['50m00s', 'session'], ['35m00s', 'you waited'], ['7m11s', 'Claude waited']] as const) {
-    expect([label, drawn[6]?.indexOf(label)]).toEqual([label, drawn[5]?.indexOf(figure)])
-  }
-  expect(drawn[7]).toBe('')
+// The framed rows at the top of the overview, from the first corner to the last.
+const cards = (columns: number, height = 60) => {
+  const drawn = draw(at('overview'), columns, height)
+  return drawn.slice(drawn.findIndex(l => l.includes('┌')), drawn.findIndex(l => l.includes('└')) + 1)
+}
+const LABELS = ['session', 'turns', 'you waited', 'away', 'slow calls', 'stopped', 'failed', 'Claude waited']
+
+test('overview: the headline figures are cards, in one row where the pane is wide', () => {
+  const [top, figures, labels, bottom, ...more] = cards(130)
+  expect(more).toEqual([])
+  expect([top, bottom].map(l => said(l ?? '').replace(/─+/g, '─'))).toEqual([' ┌─┬─┬─┬─┬─┬─┬─┬─┐', ' └─┴─┴─┴─┴─┴─┴─┴─┘'])
+  expect(said(figures ?? '')).toBe(' │ 50m00s │ 3 │ 35m00s │ 10m00s │ 7 │ 1 │ 1 │ 7m11s │')
+  expect(said(labels ?? '')).toBe(` │ ${LABELS.join(' │ ')} │`)
 })
 
-test('overview: figures that do not fit are dropped from the end, never squeezed', () => {
-  expect(said(draw(at('overview'), 44)[6] ?? '')).toBe(' session turns you waited away')
-  for (const columns of [200, 100, 80, 44]) {
-    const labels = (draw(at('overview'), columns)[6] ?? '').trim()
-    expect([columns, labels.split(/ {3,}/).length === said(labels).replace(/(you|slow|Claude) /g, '$1_').split(' ').length]).toEqual([columns, true])
-  }
+test('overview: the cards stand in rows of four in a docked pane, each figure over its label', () => {
+  const drawn = cards(90)
+  expect(drawn.map(said).map(l => l.replace(/─+/g, '─'))).toEqual([
+    ' ┌─┬─┬─┬─┐',
+    ' │ 50m00s │ 3 │ 35m00s │ 10m00s │',
+    ' │ session │ turns │ you waited │ away │',
+    ' ├─┼─┼─┼─┤',
+    ' │ 7 │ 1 │ 1 │ 7m11s │',
+    ' │ slow calls │ stopped │ failed │ Claude waited │',
+    ' └─┴─┴─┴─┘',
+  ])
+  expect(drawn[1]?.indexOf('35m00s')).toBe(drawn[2]?.indexOf('you waited'))
+  expect(drawn[4]?.indexOf('7m11s')).toBe(drawn[5]?.indexOf('Claude waited'))
 })
 
-test('overview: the Claude waited figure is the first to go, and pushes no other out', () => {
-  const labels = (columns: number) => said(draw(at('overview'), columns)[6] ?? '')
-  expect(labels(80)).toBe(' session turns you waited away slow calls stopped failed')
-  expect(labels(100)).toBe(' session turns you waited away slow calls stopped failed Claude waited')
+test('overview: every card is there at any width, with room inside and its frame closed', () => {
+  for (const columns of [200, 130, 109, 108, 90, 66, 60, 44]) {
+    const drawn = cards(columns)
+    for (const label of LABELS) expect([columns, label, drawn.filter(l => l.includes(` ${label} `)).length]).toEqual([columns, label, 1])
+    expect([columns, drawn.map(cells)]).toEqual([columns, drawn.map(() => columns - 3)])
+  }
 })
 
 test('overview: where the time went, as a bar the full width and a legend', () => {
@@ -162,13 +176,13 @@ test('overview: over their usual, longest turns, checks and what Claude was told
 })
 
 test('overview: the marker walks the rows that open a turn, and o says which', () => {
-  const first = paneLayout(data, at('overview', 0), 100, 60, clock)
+  const first = paneLayout(data, at('overview', 0), 100, 70, clock)
   expect([first.count, first.open]).toEqual([4, { turn: 2 }])
   expect(lines(first).filter(l => l.startsWith(' › ')).length).toBe(1)
-  expect(paneLayout(data, at('overview', 2), 100, 60, clock).open).toEqual({ turn: 3 })
+  expect(paneLayout(data, at('overview', 2), 100, 70, clock).open).toEqual({ turn: 3 })
   expect(said(rowOf(lines(first), 'j: ↓'))).toBe(' j: ↓ k: ↑ o: open turn 1-8: tabs')
   // A marker past the end stands on the last row rather than on none.
-  const past = paneLayout(data, at('overview', 99), 100, 60, clock)
+  const past = paneLayout(data, at('overview', 99), 100, 70, clock)
   expect(lines(past).filter(l => l.startsWith(' › ')).length).toBe(1)
   expect(past.open).toEqual({ turn: 1 })
 })
@@ -389,8 +403,8 @@ test('a full-height pane that is still too short for its page scrolls the same w
 })
 
 test('a page that fits has exactly the rows the marker can stand on', () => {
-  expect(paneLayout(data, at('overview', 0), 100, 60, clock).count).toBe(4)
-  expect(rowOf(draw(at('overview')), 'j: ↓').includes('more')).toBe(false)
+  expect(paneLayout(data, at('overview', 0), 100, 70, clock).count).toBe(4)
+  expect(rowOf(draw(at('overview'), 100, 70), 'j: ↓').includes('more')).toBe(false)
 })
 
 test('settings: each setting with its value, what is changed and what a project pins', () => {
@@ -498,7 +512,7 @@ test('overview: waiting on you, the kinds and the five labels with most time', (
   ])
   // No bar: the rows are plain sums and may come to more than the tile.
   expect(block(drawn, 'Waiting on you').some(l => /[━█░■]/.test(l))).toBe(false)
-  expect(paneLayout(data, at('overview'), 100, 60, clock).count).toBe(4)
+  expect(paneLayout(data, at('overview'), 100, 70, clock).count).toBe(4)
 })
 
 test('overview: a kind never asked has no row, and one only unmeasured has no time', () => {
@@ -511,7 +525,7 @@ test('overview: nothing asked is a zero tile and no block', () => {
   const none = { asked: 0, denied: 0, unmeasured: 0, secs: 0 }
   const quiet = withWaited({ ...REPORT.session.claude_waited, waited_secs: 0, kinds: { question: none, plan: none, approval: none }, labels: [] })
   const layout = paneLayout(quiet, at('overview'), 100, 60, clock)
-  const figure = layout.rows.find(r => r.key === 'tiles-figures')?.segments.find(s => s.text.startsWith('0s'))
+  const figure = layout.rows.find(r => r.key === 'tiles-figures-4')?.segments.find(s => s.text.trim() === '0s')
   expect(figure?.color).toBe('success')
   expect(lines(layout).some(l => l.includes('Claude waited'))).toBe(true)
   expect(lines(layout).some(l => l.includes('Waiting on you'))).toBe(false)
@@ -521,15 +535,17 @@ test('overview: prompts that could not be measured are a dash, not zero', () => 
   const none = { asked: 0, denied: 0, unmeasured: 0, secs: 0 }
   const unmeasured = withWaited({ ...REPORT.session.claude_waited, waited_secs: 0, kinds: { question: none, plan: none, approval: { ...none, unmeasured: 2 } }, labels: [] })
   const layout = paneLayout(unmeasured, at('overview'), 100, 60, clock)
-  const figures = layout.rows.find(r => r.key === 'tiles-figures')?.segments ?? []
-  const figure = figures[figures.length - 1]
+  const figures = layout.rows.find(r => r.key === 'tiles-figures-4')?.segments ?? []
+  const figure = figures[figures.length - 2]
   expect([figure?.text.trim(), figure?.color]).toEqual(['-', undefined])
   expect(said(rowOf(lines(layout), 'Waiting on you'))).toBe(' ‖ Waiting on you ─ - Claude waited')
 })
 
 test('overview: waits not measured leave no tile and no block', () => {
-  const drawn = lines(paneLayout(withWaited(null), at('overview'), 100, 60, clock))
-  expect(said(drawn[6] ?? '')).toBe(' session turns you waited away slow calls stopped failed')
+  const drawn = lines(paneLayout(withWaited(null), at('overview'), 90, 60, clock))
+  expect(said(rowOf(drawn, ' session '))).toBe(' │ session │ turns │ you waited │ away │')
+  // Its place in the second row stays open, inside the frame.
+  expect(said(rowOf(drawn, ' slow calls '))).toBe(' │ slow calls │ stopped │ failed │ │')
   expect(drawn.some(l => l.includes('Claude waited') || l.includes('Waiting on you'))).toBe(false)
 })
 

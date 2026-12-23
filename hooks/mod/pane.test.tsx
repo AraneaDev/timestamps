@@ -11,7 +11,7 @@ const PANE = {
     isFocused: true,
     bodyColumns: 100,
     placement: 'dock' as const,
-    scroll: { offset: 0, bodyRows: 60 },
+    scroll: { offset: 0, bodyRows: 70 },
     view: {},
   },
 }

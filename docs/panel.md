@@ -8,7 +8,7 @@ a build that loads hooks modules. In Codex, use the [reports](reports.md).
 1. Press **Ctrl+X**, then **Tab** to focus the panel. On **Overview**, compare
    the time you waited for replies with the time you spent away.
 2. Use `j` and `k` to select a long turn. Press `o` to inspect it in **Turns**.
-3. Look for a call marked `▲`. In the example below, `sleep` took eight seconds.
+3. Look for a call marked `▲`. In the example below, `sleep` took seven seconds.
    Its usual time was set to three seconds for this demonstration, so even
    a call shorter than a minute stands out.
 4. Press `3` for **Commands** to compare earlier runs. A single slow run and
@@ -53,8 +53,8 @@ given on a line of its own.
 ## Waiting on you
 
 On **Overview**, `Claude waited` is the time prompts of the main conversation
-were open during your turns. It is the last figure, so a narrow pane drops it
-first. The `Waiting on you` block repeats it and lists questions, plans and
+were open during your turns. It is on the last of the cards at the top, which
+stand in one row or, in a narrower pane, in several. The `Waiting on you` block repeats it and lists questions, plans and
 approvals, with what was denied (refused by you) or not measured, and the five commands or tools
 with the most approval time. These rows are plain sums and can add up to more
 than the figure above them. The block appears once something was asked, and a
