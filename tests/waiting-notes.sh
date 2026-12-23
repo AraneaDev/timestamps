@@ -50,7 +50,7 @@ an_rows 1 100 proj-w approval "huge longest" 99999999999999999999 answered
 an_rows 3 100 proj-w approval "git push" 40000 answered
 is "approval note: a figure of more than 15 digits drops its row" \
   "Asked for approval here in the last 30 days: git push (3 times, typically 40s, longest 40s)." "$(an_note)"
-# shellcheck disable=SC2317  # the stand-in is called by ct_approval_note
+# shellcheck disable=SC2317,SC2329  # the stand-in is called by ct_approval_note
 is "approval note: nor is one that is not digits printed" \
   "Asked for approval here in the last 30 days: ok (3 times, typically 5s, longest 5s)." \
   "$(ct_wait_stats() { printf 'a\t3\t0\tnan\t5000\t1\nb\t3\t0\t5000\t-5\t1\nok\t3\t0\t5000\t5000\t1\n'; }; an_note)"
@@ -66,7 +66,7 @@ is "approval note: control characters are dropped from a label" \
 an_rows 3 100 proj-w approval "${lab60}TAIL" 40000 answered
 is "approval note: a label is cut at 60 characters" \
   "Asked for approval here in the last 30 days: ${lab60} (3 times, typically 40s, longest 40s)." "$(an_note)"
-# shellcheck disable=SC2317  # the stand-in is called by ct_slow_commands_note
+# shellcheck disable=SC2317,SC2329  # the stand-in is called by ct_slow_commands_note
 slow_note() {
   ( ct_command_stats() { printf '%s\t3\t100000\t100000\t0\t0\t0\t0\n' "$slow_label"; }
     ct_slow_commands_note "$WORK/an.tsv" proj-w 60 )
