@@ -147,26 +147,49 @@ function keysRow(view: PaneView, open: Target | undefined, columns: number, abov
 
 type Tile = { figure: string; label: string; color?: string }
 
-const TILE_GAP = 3
-const TILE_GAP_MOST = 9
+/** How the cards may stand: how many side by side, and the space within one. The first that fits is used. */
+const TILE_GRIDS = [
+  [8, 2],
+  [4, 2],
+  [4, 1],
+  [2, 1],
+] as const
 
-/** The headline figures side by side, each over its label, as many as fit with room between them. */
+/** The headline figures as cards, each over its label: in one row, or in as many as the width asks for. */
 function tiles(all: Tile[], columns: number): Row[] {
-  const size = (t: Tile) => Math.max(cells(t.figure), cells(t.label))
-  const need = (list: Tile[]) => list.reduce((sum, t) => sum + size(t), 0) + TILE_GAP * (list.length - 1)
-  let shown = all
-  while (shown.length > 1 && need(shown) > columns) shown = shown.slice(0, -1)
-  if (shown.length === 0 || need(shown) > columns) return []
-  const spare = Math.floor((columns - need(shown)) / Math.max(1, shown.length - 1))
-  const gap = Math.min(TILE_GAP_MOST, TILE_GAP + spare)
-  const line = (key: string, cell: (t: Tile) => Segment): Row => ({
+  const grid = TILE_GRIDS.map(([across, pad]) => {
+    const least = Array.from({ length: Math.min(across, all.length) }, (_, c) =>
+      Math.max(...all.filter((_, i) => i % across === c).map(t => Math.max(cells(t.figure), cells(t.label)))) + 2 * pad,
+    )
+    return { across: least.length, pad, least, spare: columns - (least.length + 1) - least.reduce((a, b) => a + b, 0) }
+  }).find(g => g.spare >= 0)
+  if (grid === undefined || all.length === 0) return []
+  const { across, pad, least, spare } = grid
+  // What is left is shared out evenly, so the cards end where the headings do.
+  const sizes = least.map((n, i) => n + Math.floor(spare / across) + (i < spare % across ? 1 : 0))
+  const edge = (key: string, l: string, m: string, r: string): Row => ({
     key,
-    segments: shown.map((t, i): Segment => {
-      const c = cell(t)
-      return { ...c, text: i === shown.length - 1 ? c.text : padEnd(c.text, size(t) + gap) }
-    }),
+    segments: [{ text: `${l}${sizes.map(n => '─'.repeat(n)).join(m)}${r}`, dim: true }],
   })
-  return [line('tiles-figures', t => ({ text: t.figure, color: t.color, bold: true })), line('tiles-labels', t => ({ text: t.label, dim: true }))]
+  const line = (key: string, list: Tile[], cell: (t: Tile) => Segment): Row => ({
+    key,
+    segments: [
+      { text: '│', dim: true },
+      ...sizes.flatMap((size, i): Segment[] => {
+        const t = list[i]
+        const c = t === undefined ? { text: '' } : cell(t)
+        return [{ ...c, text: padEnd(`${' '.repeat(pad)}${c.text}`, size) }, { text: '│', dim: true }]
+      }),
+    ],
+  })
+  const rows: Row[] = [edge('tiles-top', '┌', '┬', '┐')]
+  for (let from = 0; from < all.length; from += across) {
+    const list = all.slice(from, from + across)
+    if (from > 0) rows.push(edge(`tiles-between-${from}`, '├', '┼', '┤'))
+    rows.push(line(`tiles-figures-${from}`, list, t => ({ text: t.figure, color: t.color, bold: true })))
+    rows.push(line(`tiles-labels-${from}`, list, t => ({ text: t.label, dim: true })))
+  }
+  return [...rows, edge('tiles-bottom', '└', '┴', '┘')]
 }
 
 type Slice = { name: string; ms: number; color?: string }
