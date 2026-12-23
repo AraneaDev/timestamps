@@ -50,14 +50,14 @@ is left out when calls ran side by side and add up to more than the turn.
 On **Overview**, `Claude waited` is the time prompts of the main conversation
 were open during your turns. It is the last figure, so a narrow pane drops it
 first. The `Waiting on you` block repeats it and lists questions, plans and
-approvals, with what was refused or not measured, and the five commands or tools
+approvals, with what was denied (refused by you) or not measured, and the five commands or tools
 with the most approval time. These rows are plain sums and can add up to more
 than the figure above them. The block appears once something was asked, and a
 `-` means every prompt went unmeasured.
 
 On **Commands**, the `Approvals` block lists up to ten commands or tools of this
 project by the total time their prompts waited, with how often each asked, the
-typical and longest wait, and how many were refused. See
+typical and longest wait, and how many were denied. See
 [what is not measured](reports.md#what-is-not-measured).
 
 ## Keyboard shortcuts
@@ -111,7 +111,10 @@ The panel draws what the hooks recorded and records nothing itself: one run of
 hand. The slow calls and the notes come from two per-session lists the hooks
 keep while `LIVE` is on and any of the settings that keep the tool hook awake
 is (the notes, `COMMAND_MEMORY`, `CHECK_NOTE` or `TOOL_TIMING`); with all of
-those off the pane still shows the turns. Like the command memory, the list of
+those off the pane still shows the turns. Notes about long waits and frequent
+approvals are kept with those settings off too, as long as `LIVE` is on. Like the command memory, the list of
 calls holds a short key per call, never the command line, and both lists are
-cleared when the session ends. The approvals come from
-[the waits file](reports.md#the-waits-file), which is kept between sessions.
+cleared when the session ends. On **Overview**, `Waiting on you` comes from the
+session's own list of waits, which is cleared then as well. The approvals on
+**Commands** come from [the waits file](reports.md#the-waits-file), which is kept
+between sessions.

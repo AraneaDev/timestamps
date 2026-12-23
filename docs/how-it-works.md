@@ -52,9 +52,9 @@ between the marker and that moment. The two are matched on the agent, the tool
 and a checksum of the part of the input that stays the same. A call that does
 not match claims nothing.
 
-A refused call never finishes. Refusing a prompt of the main conversation sends
-`Interrupt`, from Claude Code 2.1.335, and the wait ends there. What cannot be
-timed is counted as not measured, and the
+A refused call never finishes. Refusing a prompt of the main conversation with
+Esc or a plain "No" sends `Interrupt`, from Claude Code 2.1.335, and the wait
+ends there. "No" with a typed explanation sends none. What cannot be timed is counted as not measured, and the
 [reports page](reports.md#what-is-not-measured) lists the cases.
 
 ## The live layer

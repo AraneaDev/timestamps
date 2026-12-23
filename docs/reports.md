@@ -57,7 +57,7 @@ bash "$CLAUDE_PLUGIN_ROOT/hooks/scripts/setup.sh" --stats --project=timestamps
 ```
 
 `--stats` also shows `Claude waited`: how long Claude waited for you, split into
-questions, plans and approvals, with the number of prompts answered or refused.
+questions, plans and approvals, with the number of prompts answered or denied. A denied prompt is one you refused.
 It adds up the sessions that recorded it, subagent prompts included, and follows
 `--since` and `--project`.
 
@@ -92,7 +92,7 @@ replies. The lines under `turn time` are the other direction:
 | `turn time` | Closed turns plus the one still running, so it can differ from `you waited`, which covers closed turns |
 | `tools running` | The time at least one call of the main conversation was running and no prompt was open. Needs `TOOL_TIMING=on` |
 | `waited on you` | The time at least one prompt of the main conversation was open during a turn, also if a tool was running then |
-| `questions`, `plans`, `approvals` | Each kind's prompts added up, with how many were asked, refused and not measured. Under `approvals`, the five commands or tools with the most time |
+| `questions`, `plans`, `approvals` | Each kind's prompts added up, with how many were asked, denied and not measured. Under `approvals`, the five commands or tools with the most time |
 | `everything else` | The rest of the turn time: the model, hooks and auto-mode checks, and whatever is not shown apart |
 | `subagent prompts` | Prompts raised inside subagents, outside the split |
 
@@ -108,7 +108,7 @@ the breakdown appears once a prompt was recorded or `TOOL_TIMING` is on.
 with `WAIT_TIMING=off` and in Codex.
 
 `--commands` adds an `approvals` table for the project: per command or tool, how
-often it was asked and refused, the typical and longest wait, and when it last
+often it was asked and denied, the typical and longest wait, and when it last
 asked, most time first. Prompts that were not measured are left out of it.
 `--project=all` covers every project, and `--json` gives the table as
 `approvals`.
@@ -119,7 +119,15 @@ These are counted as not measured, without a time:
 
 - a refused prompt inside a subagent, counted when the session ends;
 - "No" with a typed explanation, after which Claude goes on in the same turn;
-- any refusal before Claude Code 2.1.335.
+- any refusal before Claude Code 2.1.335;
+- a prompt still open when its turn or the session ends;
+- an older prompt still open when you refuse a newer one, or when the same call
+  asks again;
+- a prompt whose call reports no duration.
+
+The opposite can happen too, though rarely. After "No" with a typed explanation,
+if Claude runs the identical call later in the same turn and it does not ask,
+the time in between is recorded as a wait.
 
 Network prompts of sandboxed commands are not seen at all, and neither is
 anything in Codex. Waits under one second are left out, counts included. On bash
@@ -139,13 +147,20 @@ per prompt, for prompts raised inside a project:
 | 5 | The wait in milliseconds, or `-` when not measured |
 | 6 | `answered`, `denied` or `unmeasured` |
 
-It never holds question text, answers or full command lines. When a session
-ends, lines older than 90 days are dropped and at most 5,000 are kept. Delete
-it to forget them all:
+It never holds question text, answers or full command lines. A short secret
+typed as a bare argument can end up in a command's short name, as in the
+[command memory](#command-memory). The project's name is stored here even with
+`PROJECTS=off`.
+
+When a session ends, lines older than 90 days are dropped and at most 5,000 are
+kept, of which at most 1,000 not measured. Delete the file to forget them all:
 
 ```bash
 rm ~/.claude/claude-timestamp-waits.tsv
 ```
+
+The totals per kind of finished sessions stay in the history file,
+`~/.claude/claude-timestamp-history.tsv`.
 
 `WAIT_TIMING=off` stops the measuring. What was already recorded stays, and
 `--commands` and `--stats` still show it; `--stats` reads it from the history
