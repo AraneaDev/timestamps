@@ -27,16 +27,21 @@ a build that loads hooks modules. In Codex, use the [reports](reports.md).
 A call is listed when it took five seconds or more, or was stopped at its
 limit. It is marked `▲` when it ran one and a half times its usual time or
 more, `■` when it was stopped at its limit and `✗` when it failed. A chain of
-commands has no single name, so it is listed as several commands; a call made
-by a subagent says so. "The rest" is a turn's time less its listed calls, so it
-includes thinking, writing, shorter calls and any time a prompt waited on you. It
-is left out when calls ran side by side and add up to more than the turn.
+commands has no single name, so it is listed as several commands, and an MCP tool
+goes by its own name, without its server's. "The rest" is a turn's time less its
+listed calls, so it includes thinking, writing, shorter calls and any time a
+prompt waited on you. It is left out when calls ran side by side and add up to
+more than the turn.
+
+A call made by a subagent says so. Subagents run alongside the turn, so their
+calls are in no share of the bar and not in a turn's `in calls`. Their time is
+given on a line of its own.
 
 ## All eight tabs
 
 | Tab | What it shows |
 | --- | --- |
-| Overview | The session at a glance: how long it has run, how many turns, how long you waited and were away, how many calls were slow, stopped or failed, and how long Claude waited on you; where the working time went as one bar; the calls that ran well over their usual time; the longest turns; what Claude waited on you for; the checks; the last notes sent to Claude |
+| Overview | The session at a glance: how long it has run, how many turns, how long you waited and were away, how many calls were slow, stopped or failed, and how long Claude waited on you; where the working time went, as one bar with the time and share of each part; the calls that ran well over their usual time; the longest turns; what Claude waited on you for; the checks; the last notes sent to Claude |
 | Turns | Every turn with its start, its length and the time its listed calls took, and beside it the marked turn: its calls in the order they ran, each with its usual time, and what no call accounts for |
 | Commands | This project's command memory: runs, usual time, longest run, how often a command was stopped or failed, and the marked command's runs in this session; under them, the approvals of this project |
 | Checks | Each check run this session, how it ended and how many files have changed since |
@@ -83,9 +88,11 @@ terminal the list and its detail stack instead of sitting side by side.
 In the fullscreen layout the pane is docked beside the conversation. In the
 classic layout Claude Code seats it above the prompt, in the few rows that are
 free there, and the pane takes its compact form: the title and the tabs with
-nothing between them, no blank rows, and the headline figures on one line.
+nothing between them, no blank rows, the headline figures on one line, and the
+parts of the time bar side by side with their share alone.
 Either way the pane is exactly as tall as its room, with the keys on its last
-row. A page longer than the room is shown through a window that `j` and `k`
+row. A page a little longer than the room first gives up the extra space above its
+headings. One that is still longer is shown through a window that `j` and `k`
 move: first through the rows the marker can stand on, then on to the end of
 the page, and the keys row says how many rows are out of sight above and
 below.
