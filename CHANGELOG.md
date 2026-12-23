@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.1](https://github.com/AraneaDev/timestamps/compare/v1.1.0...v1.1.1) (2026-12-23)
+
+
+### Fixes
+
+* give the panel one margin, room between its parts and a correct time bar ([#143](https://github.com/AraneaDev/timestamps/issues/143)) ([af04d53](https://github.com/AraneaDev/timestamps/commit/af04d5346d1a0f4f8688e9c01bd702358bb310d7))
+
 ## [1.1.0](https://github.com/AraneaDev/timestamps/compare/v1.0.1...v1.1.0) (2026-12-23)
 
 
