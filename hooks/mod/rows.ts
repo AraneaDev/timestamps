@@ -21,7 +21,14 @@ export type Field = { id: string; value: string; placeholder: string }
 export type Segment = { text: string; color?: string; dim?: boolean; bold?: boolean; bg?: string; press?: Press; hidden?: true; field?: Field }
 
 /** One line of the pane. */
-export type Row = { key: string; segments: Segment[] }
+export type Row = {
+  key: string
+  segments: Segment[]
+  /** the marker stands on it: drawn in the margin, so the row's text keeps its column */
+  mark?: true
+  /** drawn a cell further out, for a row that starts with a padded word */
+  hang?: true
+}
 
 // Every glyph the pane draws is one cell wide, so a code point is a cell.
 export const cells = (text: string): number => [...text].length
@@ -76,6 +83,14 @@ export function spread(key: string, left: readonly Segment[], right: readonly Se
 
 export const blank = (key: string): Row => ({ key, segments: [{ text: '' }] })
 
+/** The space above a section. Its first row goes when the page is too long for its room, so a section is always set apart. */
+export const apart = (key: string): Row[] => [blank(`air-${key}`), blank(`gap-${key}`)]
+
+/** The rows without those kept for space: 'air' alone, or every blank one. */
+export const without = (rows: readonly Row[], what: 'air' | 'space'): Row[] =>
+  // Beside a detail a blank row of the list shares its line with a row that says something.
+  rows.filter(r => r.segments.some(s => s.text.trim() !== '') || !(r.key.startsWith('air-') || (what === 'space' && r.key.startsWith('gap-'))))
+
 /** A pressable: its label, or `hotkey: label`, which is what a plain Button draws. */
 export function button(id: string, label: string, hotkey?: string): Segment {
   return hotkey === undefined ? { text: label, press: { id, label } } : { text: `${hotkey}: ${label}`, press: { id, label, hotkey } }
@@ -99,6 +114,7 @@ export function beside(left: readonly Row[], right: readonly Row[], leftWidth: n
     const r = right[i]
     out.push({
       key: `${l?.key ?? `left-${i}`}+${r?.key ?? `right-${i}`}`,
+      ...(l?.mark === true ? { mark: true as const } : {}),
       segments: [...padTo(l?.segments ?? [], leftWidth), ...(r === undefined ? [] : [{ text: ' '.repeat(gap) }, ...r.segments])],
     })
   }
@@ -106,17 +122,18 @@ export function beside(left: readonly Row[], right: readonly Row[], leftWidth: n
 }
 
 /**
- * A section's title on a rule: `── ◷ Title ───────── note ──`, the glyph in
- * the accent colour, the title bold, the note and the rule dim. Too narrow
- * for the note, it goes first; then the title is cut.
+ * A section's title on a rule: `◷  Title  ─────────  note`, the glyph in the
+ * accent colour, the title bold, the note and the rule dim. It starts and ends
+ * where the section's own rows do. Too narrow for the note, it goes first;
+ * then the title is cut.
  */
 export function rule(key: string, glyph: string, title: string, note: string, columns: number, glyphColor = 'claude'): Row {
-  const head: Segment[] = [{ text: '── ', dim: true }, { text: `${glyph} `, color: glyphColor }, { text: title, bold: true }, { text: ' ' }]
-  const tail: Segment[] = note === '' ? [] : [{ text: ` ${note} `, dim: true }, { text: '──', dim: true }]
-  const fill = columns - width(head) - width(tail)
-  if (fill >= 2) return { key, segments: [...head, { text: '─'.repeat(fill), dim: true }, ...tail] }
-  const bare = columns - width(head)
-  if (bare >= 0) return { key, segments: [...head, { text: '─'.repeat(bare), dim: true }] }
+  const head: Segment[] = [{ text: `${glyph}  `, color: glyphColor }, { text: title, bold: true }]
+  const tail: Segment[] = note === '' ? [] : [{ text: `  ${note}`, dim: true }]
+  for (const end of [tail, []]) {
+    const fill = columns - width(head) - 2 - width(end)
+    if (fill >= 2) return { key, segments: [...head, { text: `  ${'─'.repeat(fill)}`, dim: true }, ...end] }
+  }
   return { key, segments: clip(head, columns) }
 }
 

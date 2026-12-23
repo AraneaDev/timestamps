@@ -29,10 +29,10 @@ test('spread puts the right side on the right edge, and the left gives way', () 
 })
 
 test('a rule carries its title and its note, and drops the note before the title', () => {
-  expect(text(rule('k', '◷', 'Title', 'note', 30).segments)).toBe('── ◷ Title ─────────── note ──')
+  expect(text(rule('k', '◷', 'Title', 'note', 30).segments)).toBe('◷  Title  ──────────────  note')
   expect(cells(text(rule('k', '◷', 'Title', 'note', 30).segments))).toBe(30)
-  expect(text(rule('k', '◷', 'Title', 'a note far too long', 16).segments)).toBe('── ◷ Title ─────')
-  expect(text(rule('k', '◷', 'Title', '', 8).segments)).toBe('── ◷ Ti…')
+  expect(text(rule('k', '◷', 'Title', 'a note far too long', 16).segments)).toBe('◷  Title  ──────')
+  expect(text(rule('k', '◷', 'Title', '', 7).segments)).toBe('◷  Tit…')
 })
 
 test('a bar shows something for anything above nothing, and never more than its size', () => {

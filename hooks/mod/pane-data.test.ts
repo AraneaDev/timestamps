@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { callName, callsByTurn, checkState, composition, days, overUsual, parsePane, usualOf, workingSeconds } from './pane-data.ts'
+import { besideSeconds, callName, callsByTurn, checkState, composition, days, overUsual, ownSeconds, parsePane, usualOf, workingSeconds } from './pane-data.ts'
 import { REPORT, REPORT_JSON } from './pane-fixture.ts'
 
 const data = parsePane(REPORT_JSON)!
@@ -74,8 +74,10 @@ test('the composition is by what a call is listed as, most time first', () => {
   expect(composition(data.calls).map(s => [s.name, s.ms, s.count]).slice(0, 3)).toEqual([
     ['bash tests/run.sh', 191_010, 2],
     ['bash tools/check-docs.sh', 167_000, 1],
-    ['Bash, several commands (subagent)', 30_000, 1],
+    ['WebFetch', 9_000, 1],
   ])
+  // A subagent's calls run beside the turn and are counted on their own.
+  expect([ownSeconds(data.calls), besideSeconds(data.calls)]).toEqual([379, 30])
   expect(callName({ at: 0, ms: 0, tool: 'AskUserQuestion', key: null, outcome: 'ok', isSubagent: false })).toBe('AskUserQuestion (your answer)')
 })
 
