@@ -1,7 +1,7 @@
 {
   "name": "timestamps",
   "displayName": "Timestamps",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Track turn durations, slow commands and time between prompts in Claude Code and Codex. Claude Code also shows message timestamps and a session panel.",
   "author": {
     "name": "AraneaDev",
