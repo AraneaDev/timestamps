@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.2](https://github.com/AraneaDev/timestamps/compare/v1.1.1...v1.1.2) (2026-12-23)
+
+
+### Fixes
+
+* put the overview's figures back in cards ([#145](https://github.com/AraneaDev/timestamps/issues/145)) ([e5c26cb](https://github.com/AraneaDev/timestamps/commit/e5c26cb5435e04baf1df9caf1781fed36da3a6bc))
+
 ## [1.1.1](https://github.com/AraneaDev/timestamps/compare/v1.1.0...v1.1.1) (2026-12-23)
 
 
