@@ -93,6 +93,15 @@ PALETTE = {
     "white": "#b1bac4", "brightblack": "#6e7681",
 }
 BG = "#0d1117"
+# The pane once more in Claude Code's light theme: a white terminal, dark text.
+LIGHT = {"default": "#1f2328", "BG": "#ffffff"}
+# The pane's mark is a kanji, which DejaVu does not have.
+CJK_FONTS = ["/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+             "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+             "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc"]
+# The coloured edge of a block, a quarter of a cell wide. Drawn as a rectangle,
+# since the font leaves gaps between the rows.
+EDGE = "\u258e"
 FONT_DIRS = [
     "/usr/share/fonts/truetype/dejavu",
     "/usr/share/fonts/TTF",  # Arch
@@ -358,6 +367,11 @@ def blend(fg, bg, amount):
 GLYPH_SUBSTITUTIONS = {"⎿": "└"}
 
 
+def cjk_font(size):
+    path = next((p for p in CJK_FONTS if Path(p).exists()), None)
+    return ImageFont.truetype(path, size) if path else None
+
+
 def font_metrics(scale):
     font = ImageFont.truetype(find_font("DejaVuSansMono.ttf"), 15 * scale)
     boldf = ImageFont.truetype(find_font("DejaVuSansMono-Bold.ttf"), 15 * scale)
@@ -365,7 +379,7 @@ def font_metrics(scale):
     return font, boldf, cw, ch, pad
 
 
-def compose_frame(screen, cols, top, bot, font, boldf, cw, ch, pad, content_bot=None, left=0, grounds=False, dim=1.0):
+def compose_frame(screen, cols, top, bot, font, boldf, cw, ch, pad, content_bot=None, left=0, grounds=False, dim=1.0, light=False):
     """Paint one rectangular window of a pyte screen to an RGB image.
 
     Shared by the still-shot renderer and the animation frame sampler, so a frame
@@ -393,8 +407,9 @@ def compose_frame(screen, cols, top, bot, font, boldf, cw, ch, pad, content_bot=
     """
     if content_bot is None:
         content_bot = bot
-    img = Image.new("RGB", (cols * cw + pad * 2, (bot - top + 1) * ch + pad * 2), to_rgb(BG))
-    d, bg = ImageDraw.Draw(img), to_rgb(BG)
+    bg = to_rgb(LIGHT["BG"] if light else BG)
+    img = Image.new("RGB", (cols * cw + pad * 2, (bot - top + 1) * ch + pad * 2), bg)
+    d = ImageDraw.Draw(img)
     for y in range(top, min(bot, content_bot) + 1):
         for x in range(left, left + cols):
             c = screen.buffer[y][x]
@@ -405,13 +420,21 @@ def compose_frame(screen, cols, top, bot, font, boldf, cw, ch, pad, content_bot=
                 d.rectangle([px, py, px + cw - 1, py + ch - 1], fill=ground)
             if not c.data or c.data == " ":
                 continue
-            fg = to_rgb(c.fg)
+            fg = to_rgb(LIGHT["default"] if light and c.fg == "default" else c.fg)
             if grounds and c.reverse:
                 fg, ground = ground, fg
                 d.rectangle([px, py, px + cw - 1, py + ch - 1], fill=ground)
             if screen.dim.get((y, x)):
                 fg = blend(fg, ground, dim)
+            if c.data == EDGE:
+                d.rectangle([px, py, px + cw // 4 - 1, py + ch - 1], fill=fg)
+                continue
             glyph = GLYPH_SUBSTITUTIONS.get(c.data, c.data)
+            if "\u4e00" <= glyph <= "\u9fff":
+                wide = cjk_font(font.size)
+                if wide is not None:
+                    d.text((px + cw, py + ch * 0.45), glyph, font=wide, fill=fg, anchor="mm")
+                    continue
             d.text((px, py), glyph, font=boldf if c.bold else font, fill=fg)
     return img
 
@@ -1273,6 +1296,12 @@ def shot_skill():
 
 
 def shot_pane():
+    """The pane in Claude Code's dark theme, three tabs, and its overview once more in the light one."""
+    record_pane("dark")
+    record_pane("light")
+
+
+def record_pane(theme):
     """The /timestamps pane in a real session: the overview, the Turns tab, the Settings tab.
 
     Driven like the skill shot: a real session typed into through a pty, with
@@ -1338,7 +1367,7 @@ def shot_pane():
         raw, timeline, _ = capture_pty(
             claude_argv(work, ["--plugin-dir", str(plugin), "--model", "haiku",
                                "--permission-mode", "default", "--allowedTools", "Bash"],
-                        {"tui": "fullscreen", "permissions": {"ask": ["Bash(sleep 7)"]}}),
+                        {"tui": "fullscreen", "theme": theme, "permissions": {"ask": ["Bash(sleep 7)"]}}),
             keys=[
                 (6.0, "What is the capital of Portugal? One word, no punctuation."), (7.5, "\r"),
                 # Claude Code can offer a dialog of its own after the first
@@ -1356,7 +1385,7 @@ def shot_pane():
             cols=cols, rows=rows, settle=6, total=90,
             env={"CLAUDE_TIMESTAMP_CONFIG": str(conf), "CLAUDE_TIMESTAMP_COMMANDS": str(memory),
                  "CLAUDE_TIMESTAMP_HISTORY": str(history), "CLAUDE_TIMESTAMP_WAITS": str(waits),
-                 "CLAUDE_TIMESTAMP_FACTS": str(facts)},
+                 "CLAUDE_TIMESTAMP_FACTS": str(facts), "COLORTERM": "truecolor"},
             record=True,
         )
     finally:
@@ -1370,7 +1399,7 @@ def shot_pane():
             stream.feed(chunk)
         lines = screen.display
         # The pane's own rows: from its title to its bar of keys.
-        top = next((y for y in range(rows) if "timestamps" in lines[y] and "r: reload" in lines[y]), None)
+        top = next((y for y in range(rows) if "\u6642" in lines[y] and "timestamps" in lines[y]), None)
         bot = next((y for y in range(rows - 1, -1, -1) if "1-8: tabs" in lines[y]), None)
         if top is None or bot is None:
             raise SystemExit(f"the pane was not on screen for {out.name}; see {work.parent / 'pane.raw'}")
@@ -1378,9 +1407,13 @@ def shot_pane():
         # conversation and the pane, which is the last one on the title's row.
         left = lines[top].rfind("│", 0, lines[top].index("timestamps")) + 1
         font, boldf, cw, ch, pad = font_metrics(2)
-        save_image(compose_frame(screen, cols - left, top, bot, font, boldf, cw, ch, pad, left=left, grounds=True), out)
+        save_image(compose_frame(screen, cols - left, top, bot, font, boldf, cw, ch, pad, left=left, grounds=True, light=theme == "light"), out)
 
-    picture([chunk for at, chunk in timeline if at < to_turns], ASSETS / "pane.webp")
+    overview = [chunk for at, chunk in timeline if at < to_turns]
+    if theme == "light":
+        picture(overview, ASSETS / "pane-light.webp")
+        return
+    picture(overview, ASSETS / "pane.webp")
     picture([chunk for at, chunk in timeline if at < to_settings], ASSETS / "pane-turns.webp")
     picture([chunk for _, chunk in timeline], ASSETS / "pane-settings.webp")
 
