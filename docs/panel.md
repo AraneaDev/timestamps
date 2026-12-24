@@ -8,7 +8,7 @@ a build that loads hooks modules. In Codex, use the [reports](reports.md).
 1. Press **Ctrl+X**, then **Tab** to focus the panel. On **Overview**, compare
    the time you waited for replies with the time you spent away.
 2. Use `j` and `k` to select a long turn. Press `o` to inspect it in **Turns**.
-3. Look for a call marked `▲`. In the example below, `sleep` took seven seconds.
+3. Look for a call marked `▲`. In the example below, `sleep` took eight seconds.
    Its usual time was set to three seconds for this demonstration, so even
    a call shorter than a minute stands out.
 4. Press `3` for **Commands** to compare earlier runs. A single slow run and
