@@ -8,6 +8,10 @@ import { readBashState, readCommandsFile } from './bash-state.ts'
 import type { BashState, Host } from './bash-state.ts'
 import { cmdKey } from './cmdkey.ts'
 import { formatDuration } from './format.ts'
+import { chooseForPane } from './kit/colours'
+import { NO_LOOK, readLook } from './kit/look'
+import type { Look, LookPort } from './kit/look'
+import { paint as paintOf } from './kit/paint'
 import { parsePane } from './pane-data.ts'
 import { clockOf, markerOfTurn, paneLayout, TABS } from './pane-views.ts'
 import type { Target } from './pane-views.ts'
@@ -28,6 +32,9 @@ export const sessionStartedAt = atom(
 // that never does reads nothing for it.
 export const pane = atom({ plugin: 'timestamps', key: 'pane' } as const, null as PaneData | null)
 export const paneView = atom({ plugin: 'timestamps', key: 'paneView' } as const, { tab: 'overview', marker: 0, isByTime: false, editing: null, note: null } as PaneView)
+
+// What decides the pane's colours, read when it opens.
+export const look = atom({ plugin: 'timestamps', key: 'look' } as const, NO_LOOK as Look)
 
 const PANE = 'timestamps'
 const PANE_TITLE = 'Timestamps'
@@ -153,10 +160,37 @@ async function loadPane($: EngineInterface): Promise<boolean> {
 
 const isPaneOpen = async ($: EngineInterface): Promise<boolean> => (await $.ui.panes()).some(p => p.id === PANE)
 
+// What the look is read from. An older Claude Code refuses a module that
+// hands `$` itself to an imported function, so each call is spelled out here.
+const lookPort = ($: EngineInterface): LookPort => ({
+  config: { list: () => $.config.list() },
+  env: {
+    get: async (name: string) => {
+      switch (name) {
+        case 'COLORTERM':
+          return $.env.get('COLORTERM')
+        case 'TERM':
+          return $.env.get('TERM')
+        case 'WT_SESSION':
+          return $.env.get('WT_SESSION')
+        case 'TMUX':
+          return $.env.get('TMUX')
+        case 'CLAUDE_CODE_TMUX_TRUECOLOR':
+          return $.env.get('CLAUDE_CODE_TMUX_TRUECOLOR')
+        default:
+          return undefined
+      }
+    },
+  },
+  session: { version: () => $.session.version() },
+})
+
 // Transparent: the pane lies on the terminal's own background, as the
 // conversation beside it does. A build that does not take the colour gets
 // the pane without it.
 async function openPane($: EngineInterface): Promise<boolean> {
+  const seen = await readLook(lookPort($))
+  await update($, look, () => seen)
   const args = { id: PANE, title: PANE_TITLE }
   // Wide enough for a list and its detail side by side; the surface gives
   // what it has, and the layout stacks them when that is less.
@@ -354,11 +388,14 @@ export function registerLive(on: On): void {
     const height = Math.max(8, e.props.scroll?.bodyRows ?? 24)
     const laid = paneLayout(data, view, columns, height, clockOf(data?.tz))
     drawn = { count: laid.count, open: laid.open }
+    const seen = await read($, look)
+    const set = chooseForPane({ theme: seen.theme, surface: e.surface, depth: seen.depth })
+    // Quiet text on the lit row has a colour of its own, to stay readable there.
+    const quiet = (s: Segment) => (s.bg === 'selected' ? 'quietSelected' : 'quiet')
     const style = (s: Segment) => ({
-      ...(s.color === undefined ? {} : { color: s.color }),
-      ...(s.bg === undefined ? {} : { backgroundColor: s.bg }),
-      ...(s.bold ? { bold: true } : {}),
-      ...(s.dim ? { dimColor: true } : {}),
+      // An older Claude Code refuses `mono`, and draws nothing over it.
+      ...(e.surface !== 'terminal' && seen.canScroll ? { mono: true } : {}),
+      ...paintOf({ text: s.text, tone: s.dim ? quiet(s) : s.color, fill: s.bg, bold: s.bold }, set),
     })
     // A press is a Button; one drawn out of sight is there for its hotkey
     // alone. Everything else is text, cut at the row's edge.
@@ -391,14 +428,12 @@ export function registerLive(on: On): void {
       }
       if (press !== undefined) {
         return (
-          <Button
-            key={press.id}
-            plain
-            label={press.label}
-            {...(press.hotkey === undefined ? {} : { hotkey: press.hotkey })}
-            {...(s.dim ? { dimColor: true } : {})}
-            onPress={() => pressed($, press.id)}
-          />
+          <Button key={press.id} plain {...(press.hotkey === undefined ? {} : { hotkey: press.hotkey })} onPress={() => pressed($, press.id)}>
+            <Text wrap="truncate-end" {...style(s)}>
+              {/* Claude Code writes the key itself, `r: ` before what the button holds. */}
+              {press.hotkey !== undefined && s.text.startsWith(`${press.hotkey}: `) ? s.text.slice(press.hotkey.length + 2) : s.text}
+            </Text>
+          </Button>
         )
       }
       return (
@@ -422,6 +457,14 @@ export function registerLive(on: On): void {
         {laid.rows.map(line)}
       </Box>
     )
+  })
+
+  // A theme picked while the pane is open.
+  on('config.set', { key: 'theme' }, async ($, e, next) => {
+    const done = await next(e)
+    const theme = done.value
+    if (done.deny === undefined && typeof theme === 'string') await update($, look, was => ({ ...was, theme }))
+    return done
   })
 
   // A /clear ends the conversation without a new session.start: the session

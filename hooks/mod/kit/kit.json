@@ -1,0 +1,15 @@
+{
+  "version": "0.1.0",
+  "outputs": [
+    "pane"
+  ],
+  "imports": "plain",
+  "files": {
+    "tokens.ts": "8f6d85dd4733de2f5a5fb50b5ec0de9fa388fd2520148ac9c593cbb513256ca1",
+    "colours.ts": "41907fc413821d8066142a38cd50f16c9c7087c00cdf5d17626640eb0ea326f7",
+    "cells.ts": "1cb667817a5d5f8aafa92f75ed3d267bf0733efc8e9e61c990d8101e520d4e44",
+    "parts.ts": "552db60bee11c5c8d60664c2037d928030cff1b85d2722a547989db0c7ef961e",
+    "paint.ts": "766642431fb2f14cc2b16491226e35feddfcd7d9730f6ff9d1a14941a702e243",
+    "look.ts": "994a99015a1c142c35250cbac1f4e973f1a220b27dcb0091efe98d3852f8bf3c"
+  }
+}

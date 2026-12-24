@@ -1,7 +1,11 @@
 // What every view of the pane is laid out with: styled segments, the rows
-// they make up, and the few shapes the views share (a ruled section title, a
-// bar, a stacked bar, a row spread to both edges). Pure: nothing here reads,
-// measures or draws. live.tsx turns rows into elements.
+// they make up, and the few shapes the views share (a section title, a bar, a
+// stacked bar, a panel, a row spread to both edges). The looks are those of
+// the AraneaDev UI kit (kit/). Pure: nothing here reads, measures or draws.
+// live.tsx turns rows into elements.
+import { cells as cellsOf, fit as cutTo } from './kit/cells'
+import type { Tone } from './kit/colours'
+import type { Row as KitRow } from './kit/parts'
 
 /**
  * A pressable segment, drawn as a plain Button: `label`, or `hotkey: label`
@@ -14,33 +18,32 @@ export type Press = { id: string; label: string; hotkey?: string }
 export type Field = { id: string; value: string; placeholder: string }
 
 /**
- * A run of text in one style. `color` and `bg` are Claude Code theme keys.
+ * A run of text in one style. `color` and `bg` say what the
+ * colour is for, as the UI kit names them; `dim` is its quiet text.
  * `hidden` marks a pressable drawn out of sight, there only so its hotkey
  * works (a tab's digit, where the tab itself shows only its name).
  */
-export type Segment = { text: string; color?: string; dim?: boolean; bold?: boolean; bg?: string; press?: Press; hidden?: true; field?: Field }
+export type Segment = { text: string; color?: Tone; dim?: boolean; bold?: boolean; bg?: Tone; press?: Press; hidden?: true; field?: Field }
 
 /** One line of the pane. */
 export type Row = {
   key: string
   segments: Segment[]
-  /** the marker stands on it: drawn in the margin, so the row's text keeps its column */
+  /** the marker stands on it: its edge lights up, and the row's text keeps its column */
   mark?: true
-  /** drawn a cell further out, for a row that starts with a padded word */
-  hang?: true
+  /** every other row of a list has a ground of its own */
+  stripe?: true
+  /** as wide as the pane's margins allow: the header, the tiles, a panel */
+  wide?: true
+  /** starts in the text's column and ends at the pane's margin: a list with a panel beside it */
+  bleed?: true
 }
 
-// Every glyph the pane draws is one cell wide, so a code point is a cell.
-export const cells = (text: string): number => [...text].length
+/** How many cells a text takes. */
+export const cells = cellsOf
 
 /** `text` in at most `room` cells, an ellipsis in the last one when it was cut. */
-export function fit(text: string, room: number): string {
-  const points = [...text]
-  if (points.length <= room) return text
-  if (room <= 0) return ''
-  if (room === 1) return '…'
-  return `${points.slice(0, room - 1).join('')}…`
-}
+export const fit = (text: string, room: number): string => (cells(text) <= room ? text : cutTo(text, room).trimEnd())
 
 export const padEnd = (text: string, width: number): string => text + ' '.repeat(Math.max(0, width - cells(text)))
 export const padStart = (text: string, width: number): string => ' '.repeat(Math.max(0, width - cells(text))) + text
@@ -83,17 +86,32 @@ export function spread(key: string, left: readonly Segment[], right: readonly Se
 
 export const blank = (key: string): Row => ({ key, segments: [{ text: '' }] })
 
-/** The space above a section. Its first row goes when the page is too long for its room, so a section is always set apart. */
-export const apart = (key: string): Row[] => [blank(`air-${key}`), blank(`gap-${key}`)]
+/** The blank row above a section. */
+export const apart = (key: string): Row[] => [blank(`gap-${key}`)]
 
-/** The rows without those kept for space: 'air' alone, or every blank one. */
-export const without = (rows: readonly Row[], what: 'air' | 'space'): Row[] =>
+/** The blank row under a title, which a pane without room to spare leaves out. */
+export const under = (key: string): Row => blank(`under-${key}`)
+
+/** The rows of a pane set tight: without the blank ones under its titles. */
+export const tight = (rows: readonly Row[]): Row[] =>
   // Beside a detail a blank row of the list shares its line with a row that says something.
-  rows.filter(r => r.segments.some(s => s.text.trim() !== '') || !(r.key.startsWith('air-') || (what === 'space' && r.key.startsWith('gap-'))))
+  rows.filter(r => !r.key.startsWith('under-') || r.segments.some(s => s.text.trim() !== ''))
 
-/** A pressable: its label, or `hotkey: label`, which is what a plain Button draws. */
-export function button(id: string, label: string, hotkey?: string): Segment {
-  return hotkey === undefined ? { text: label, press: { id, label } } : { text: `${hotkey}: ${label}`, press: { id, label, hotkey } }
+/** The rows of a pane with no room to spare: without its blank ones. */
+export const dense = (rows: readonly Row[]): Row[] => tight(rows).filter(r => !r.key.startsWith('gap-') || r.segments.some(s => s.text.trim() !== ''))
+
+/** A row of the UI kit as one of the pane's. The two pieces of a shortcut, its key and what it does, are one button here. */
+export function fromKit(key: string, row: KitRow<Press>): Row {
+  const segments: Segment[] = []
+  for (const s of row) {
+    const last = segments[segments.length - 1]
+    if (s.press !== undefined && last?.press === s.press) {
+      segments[segments.length - 1] = { ...last, text: last.text + s.text, color: s.tone }
+      continue
+    }
+    segments.push({ text: s.text, color: s.tone, bg: s.fill, ...(s.bold ? { bold: true } : {}), ...(s.press === undefined ? {} : { press: s.press }) })
+  }
+  return { key, segments, wide: true }
 }
 
 /** A hotkey with nothing drawn: the key works, the row keeps its cells. */
@@ -106,7 +124,7 @@ export function padTo(segments: readonly Segment[], size: number): Segment[] {
   return short > 0 ? [...cut, { text: ' '.repeat(short) }] : cut
 }
 
-/** Two columns of rows side by side: the left padded to `leftWidth`, a gap, then the right. */
+/** Two columns of rows side by side: the left padded to `leftWidth`, a gap, then the right, which ends at the pane's margin. */
 export function beside(left: readonly Row[], right: readonly Row[], leftWidth: number, gap: number): Row[] {
   const out: Row[] = []
   for (let i = 0; i < Math.max(left.length, right.length); i++) {
@@ -115,36 +133,50 @@ export function beside(left: readonly Row[], right: readonly Row[], leftWidth: n
     out.push({
       key: `${l?.key ?? `left-${i}`}+${r?.key ?? `right-${i}`}`,
       ...(l?.mark === true ? { mark: true as const } : {}),
+      ...(l?.stripe === true ? { stripe: true as const } : {}),
+      bleed: true,
       segments: [...padTo(l?.segments ?? [], leftWidth), ...(r === undefined ? [] : [{ text: ' '.repeat(gap) }, ...r.segments])],
     })
   }
   return out
 }
 
-/**
- * A section's title on a rule: `◷  Title  ─────────  note`, the glyph in the
- * accent colour, the title bold, the note and the rule dim. It starts and ends
- * where the section's own rows do. Too narrow for the note, it goes first;
- * then the title is cut.
- */
-export function rule(key: string, glyph: string, title: string, note: string, columns: number, glyphColor = 'claude'): Row {
-  const head: Segment[] = [{ text: `${glyph}  `, color: glyphColor }, { text: title, bold: true }]
-  const tail: Segment[] = note === '' ? [] : [{ text: `  ${note}`, dim: true }]
-  for (const end of [tail, []]) {
-    const fill = columns - width(head) - 2 - width(end)
-    if (fill >= 2) return { key, segments: [...head, { text: `  ${'─'.repeat(fill)}`, dim: true }, ...end] }
-  }
-  return { key, segments: clip(head, columns) }
+/** A section's title in capitals, and what goes with it. Too narrow for the note, it goes first; then the title is cut. */
+export const heading = (key: string, title: string, note: string, columns: number): Row => titled(key, title.toUpperCase(), note, columns)
+
+/** A title that is itself a name, such as a command or a turn: as it is written. */
+export function titled(key: string, name: string, note: string, columns: number): Row {
+  const head: Segment[] = [{ text: name, color: 'second', bold: true }]
+  const whole: Segment[] = note === '' ? head : [...head, { text: `  ${note}`, dim: true }]
+  return { key, segments: width(whole) <= columns ? whole : clip(head, columns) }
 }
 
-/** A thin bar `size` cells long, `fraction` of it drawn in `color` and the rest a dim track. Something above nothing shows at least one cell. */
-export function bar(fraction: number, size: number, color: string): Segment[] {
+/** The names over a list's columns. */
+export const heads = (key: string, text: string): Row => ({ key, segments: [{ text: text.toUpperCase(), color: 'second', bold: true }] })
+
+/** Rows on a ground of their own with a coloured edge, `size` cells wide. A roomy one has air around them. */
+export function panel(key: string, rows: readonly Row[], size: number, isRoomy: boolean): Row[] {
+  const lead = isRoomy ? 3 : 2
+  const line = (row: Row): Row => ({
+    key: row.key,
+    wide: true,
+    segments: [{ text: '▎', color: 'second', bg: 'panel' }, ...padTo([{ text: ' '.repeat(lead - 1) }, ...clip(row.segments, panelRoom(size, isRoomy))], size - 1).map((s): Segment => ({ ...s, bg: 'panel' }))],
+  })
+  const air = (end: string): Row[] => (isRoomy ? [line({ key: `${key}-${end}`, segments: [] })] : [])
+  return [...air('above'), ...rows.map(line), ...air('end')]
+}
+
+/** The cells a panel's rows have for themselves. */
+export const panelRoom = (size: number, isRoomy: boolean): number => Math.max(1, size - (isRoomy ? 6 : 3))
+
+/** A thin bar `size` cells long, `fraction` of it drawn in `color` and the rest a thin track. Something above nothing shows at least one cell. */
+export function bar(fraction: number, size: number, color: Tone): Segment[] {
   if (size <= 0) return []
   const share = Number.isFinite(fraction) ? Math.min(1, Math.max(0, fraction)) : 0
   const filled = share > 0 ? Math.max(1, Math.round(share * size)) : 0
   const out: Segment[] = []
   if (filled > 0) out.push({ text: '━'.repeat(filled), color })
-  if (filled < size) out.push({ text: '·'.repeat(size - filled), dim: true })
+  if (filled < size) out.push({ text: '─'.repeat(size - filled), color: 'line' })
   return out
 }
 
@@ -155,7 +187,7 @@ export function bar(fraction: number, size: number, color: string): Segment[] {
  * the largest.
  * A part without a colour is the remainder, drawn as a dim shade.
  */
-export function stacked(parts: readonly { value: number; color?: string }[], size: number): Segment[] {
+export function stacked(parts: readonly { value: number; color?: Tone }[], size: number): Segment[] {
   const total = parts.reduce((sum, p) => sum + Math.max(0, p.value), 0)
   if (size <= 0) return []
   if (total <= 0) return [{ text: '░'.repeat(size), dim: true }]
