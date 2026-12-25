@@ -77,12 +77,16 @@ If the output changes, regenerate the screenshots; see
 Use Node.js 24 to build the VitePress site. From the repository root, run
 
 ```bash
-npm ci --prefix docs
-npm run dev --prefix docs
+npm ci --prefix website
+npm run dev --prefix website
 ```
 
-Open the local URL with the `/timestamps/` prefix. Add new pages to the
-sidebar in `docs/.vitepress/config.mts`. Run `npm run build --prefix docs`
+Open the local URL. The pages are in `docs/`, the site around them in
+`website/`. Add a new page to `docs/README.md`, which is also the sidebar; the
+build stops when one is missing. The banner, the marked parts of the README and
+`website/kit/` are made in aranea-marketplace, and
+`node scripts/check-doc-kit.mjs` fails when one was edited here.
+Run `npm run build --prefix website`
 to check links and render the site. The Documentation workflow builds pull
 requests and deploys main to GitHub Pages with GitHub Actions as the source.
 

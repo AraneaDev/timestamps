@@ -52,7 +52,7 @@ jobs:
           [[ -s "$paths" ]] || exit 0
           while IFS= read -r -d '' file; do
             case "$file" in
-              docs/.vitepress/* | docs/*.md | docs/public/* | README.md) ;;
+              website/.vitepress/* | website/kit/* | docs/*.md | docs/public/* | README.md) ;;
               *) exit 0 ;;
             esac
           done < "$paths"
@@ -64,9 +64,10 @@ jobs:
       - name: Build and verify the documentation
         if: steps.classify.outputs.docs_only == 'true'
         run: |
-          npm --prefix docs ci --ignore-scripts
-          npm --prefix docs run build
-          npm --prefix docs run check --if-present
+          node scripts/check-doc-kit.mjs
+          npm --prefix website ci --ignore-scripts
+          npm --prefix website run build
+          npm --prefix website run check --if-present
 
   test:
     needs: docs-scope
@@ -303,5 +304,7 @@ jobs:
         run: claude plugin validate .
       - name: Check that the UI kit is an unchanged copy
         run: node scripts/check-ui-kit.mjs hooks/mod/kit
+      - name: Check the README and the site files made by the doc-kit
+        run: node scripts/check-doc-kit.mjs
       - name: Test the hooks module
         run: claude plugin test .
