@@ -1,5 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
+import { COLOURS } from './kit/colours'
 import { REPORT, REPORT_JSON } from './pane-fixture.ts'
 
 const PANE = {
@@ -22,9 +23,15 @@ function world(
   report: () => { exitCode: number; stdout: string } = () => ({ exitCode: 0, stdout: REPORT_JSON }),
   // What setup.sh --only answers a write with; a success unless the test says otherwise.
   write: () => { exitCode: number; stdout: string; stderr: string } = () => ({ exitCode: 0, stdout: 'Wrote ~/.claude/claude-timestamp.conf', stderr: '' }),
+  env: Record<string, string> = {},
+  theme = 'auto',
 ) {
   mock.clock(on, { now: 1_700_003_000_000 })
-  mock.env(on, { TMPDIR: '/tmp', UID: '1000', HOME: '/home/u' })
+  mock.env(on, { TMPDIR: '/tmp', UID: '1000', HOME: '/home/u', ...env })
+  on('config.list', () => ({ value: [{ key: 'theme', value: theme }] }) as never)
+  on('config.set', (_, e) => ({ value: (e as { value: unknown }).value }) as never)
+  // The oldest one the plugin is tested on, whatever runs this.
+  on('session.version', () => ({ value: { version: '2.1.296' } }) as never)
   on('session.id', () => ({ value: 's1' }))
   on('fs.read', ($, e) => ({ deny: `ENOENT ${e.path}` }))
   on('ui.status', () => ({ value: undefined }))
@@ -79,11 +86,25 @@ test('the pane draws the overview, on every surface', async ($, on) => {
   await $.command.run({ command: 'timestamps', args: '' })
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount({ ...PANE, surface })
-    expect(await has(ui, 'Where the time went')).toBe(true)
+    expect(await has(ui, 'WHERE THE TIME WENT')).toBe(true)
     expect(await has(ui, '2.5× usual 1m07s')).toBe(true)
     expect(await has(ui, '50m00s · turn 3 running 3m20s')).toBe(true)
     await ui.unmount()
   }
+})
+
+test('the pane is in the AraneaDev colours in dark and light, in Claude Code\'s own in any other theme, and follows a change at once', async ($, on) => {
+  world(on, undefined, undefined, { COLORTERM: 'truecolor' }, 'dark')
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.command.run({ command: 'timestamps', args: '' })
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  const title = async () => ((await ui.findAll({ type: 'Text' })) as { text?: string; props?: { color?: string } }[]).find(t => t.text === 'WHERE THE TIME WENT')?.props?.color
+  expect(await title()).toBe(COLOURS.dark.second as string)
+  await $.config.set({ key: 'theme', value: 'light' } as never)
+  expect(await title()).toBe(COLOURS.light.second as string)
+  await $.config.set({ key: 'theme', value: 'dark-ansi' } as never)
+  expect(await title()).toBe(COLOURS.claude.second as string)
+  await ui.unmount()
 })
 
 test('a tab is a press or a digit away, and /timestamps with a name opens on it', async ($, on) => {
@@ -93,7 +114,7 @@ test('a tab is a press or a digit away, and /timestamps with a name opens on it'
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   expect(await has(ui, 'newest first')).toBe(true)
   await ui.press({ key: 'key-history' })
-  expect(await has(ui, 'Past sessions')).toBe(true)
+  expect(await has(ui, 'PAST SESSIONS')).toBe(true)
   await ui.press({ key: 'tab-commands' })
   expect(await has(ui, 'slowest first')).toBe(true)
   await ui.unmount()
@@ -102,14 +123,15 @@ test('a tab is a press or a digit away, and /timestamps with a name opens on it'
 })
 
 test('j and k move the marker, never past either end, and o opens the marked turn', async ($, on) => {
-  world(on)
+  world(on, undefined, undefined, { COLORTERM: 'truecolor' }, 'dark')
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await $.command.run({ command: 'timestamps', args: '' })
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   const markedRow = async () => {
-    const all = await texts(ui)
-    const at = all.findIndex(t => t.startsWith('› '))
-    return at < 0 ? '' : (all[at + 1] ?? '')
+    const all = (await ui.findAll({ type: 'Text' })) as { text?: string; props?: { backgroundColor?: string } }[]
+    // The lit row: its edge, the cells before its text, then its text.
+    const at = all.findIndex(t => t.text === '▎' && t.props?.backgroundColor === COLOURS.dark.selected)
+    return at < 0 ? '' : (all[at + 2]?.text ?? '')
   }
   expect((await markedRow()).startsWith('bash tools/check-docs.sh')).toBe(true)
   await ui.press({ key: 'up' })

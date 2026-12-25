@@ -115,6 +115,9 @@ export type PaneTab = 'overview' | 'turns' | 'commands' | 'checks' | 'told' | 'h
  */
 export type PaneView = { tab: PaneTab; marker: number; isByTime: boolean; editing: string | null; note: string | null }
 
+/** What decides how the pane is drawn: Claude Code's theme, the terminal's colours, and whether a part of a pane can scroll. */
+export type PaneLook = { theme: string | null; depth: 'full' | '256' | 'basic'; canScroll: boolean }
+
 declare module 'claude-code' {
   interface PluginState {
     'timestamps': {
@@ -131,6 +134,8 @@ declare module 'claude-code' {
       pane: PaneData | null
       /** the pane's open tab, marked row and list order */
       paneView: PaneView
+      /** what decides the pane's colours, read when it opens */
+      look: PaneLook
     }
   }
 }

@@ -1,16 +1,19 @@
 // The pane as rows: a header (title, status, tabs), the open tab's body and
 // a bar of keys. Pure: paneLayout turns the data, where the person is and
-// the room there is into rows, and live.tsx draws them. Everything starts in
-// one column and ends in one column, with a margin either side; only the
-// marker stands in the margin. More space above a heading than under it, a
-// blank row between things of a different kind, and side by side only what
-// is in columns.
+// the room there is into rows, and live.tsx draws them, in the AraneaDev
+// house style (kit/). All text starts in one column and ends in one column;
+// tiles, panels and the marked row's ground reach further out, to the pane's
+// margins. A blank row between things of a different kind, and side by side
+// only what is in columns.
 import type { PaneCall, PaneCheck, PaneCommand, PaneData, PaneSetting, PaneTab, PaneTurn, PaneView, PaneWaited } from '../../types'
 import { formatDuration } from './format.ts'
 import { besideSeconds, callName, callsByTurn, checkState, composition, days, overUsual, OVER_USUAL, ownSeconds, toolName, usualOf, workingSeconds } from './pane-data.ts'
 import type { Share } from './pane-data.ts'
-import { apart, bar, beside, blank, button, cells, clip, fit, hotkey, padEnd, padStart, padTo, rule, spread, stacked, width, without, wrap } from './rows.ts'
-import type { Row, Segment } from './rows.ts'
+import type { Tone } from './kit/colours'
+import { footer, header, isRoomy as hasRoom, MARKS, SIGNS, tabs as kitTabs, tiles as kitTiles } from './kit/parts'
+import type { Tile as KitTile } from './kit/parts'
+import { apart, bar, beside, blank, cells, clip, fit, fromKit, heading, heads, titled, hotkey, padEnd, padStart, padTo, panel, panelRoom, spread, stacked, dense, tight, under, width, wrap } from './rows.ts'
+import type { Press, Row, Segment } from './rows.ts'
 
 /** The tabs in hotkey order. */
 export const TABS: { id: PaneTab; full: string; hotkey: string }[] = [
@@ -24,19 +27,15 @@ export const TABS: { id: PaneTab; full: string; hotkey: string }[] = [
   { id: 'doctor', full: 'Doctor', hotkey: '8' },
 ]
 
-// Claude Code theme keys, so the pane follows whichever theme is on.
-const TITLE = 'claude'
-const ACCENT = 'suggestion'
-const OK = 'success'
-const WARN = 'warning'
-const BAD = 'error'
-const ON_FILL = 'inverseText'
-const SELECTED_BG = 'userMessageBackground'
-const TURN_HUE = 'permission'
-// One colour per slice of a composition bar; none of them a status colour. In
-// most themes 'permission' and 'remember' are the same colour as 'suggestion'.
-const SERIES = ['suggestion', 'planMode', 'ide', 'bashBorder', 'merged'] as const
-const OTHER_HUE = 'inactive'
+// What the UI kit calls the colours the views use.
+const SECOND = 'second'
+const ACCENT = 'accent'
+const OK = 'good'
+const WARN = 'look'
+const BAD = 'wrong'
+// One tone per slice of a composition bar; none of them a status colour.
+const SERIES: readonly Tone[] = ['accent', 'second', 'text']
+const OTHER_HUE = 'quiet'
 
 /** A clock time in the configured zone: hour and minute, with seconds when asked. */
 export type Clock = (epoch: number, withSeconds?: boolean) => string
@@ -57,146 +56,93 @@ type Body = { rows: Row[]; targets: (Target | null)[] }
 const fmt = (seconds: number) => formatDuration(seconds)
 // A command's time from the memory: under a second is said so, not rounded to nothing.
 const span = (ms: number) => (ms < 1000 ? '<1s' : formatDuration(ms / 1000))
-// The cells between two columns of rows, such as a list and the detail beside it.
-const COLUMN_GAP = 6
+// The cells between a list and the detail beside it.
+const COLUMN_GAP = 4
 // The most cells a line of prose runs to, however wide the pane.
 const MEASURE = 96
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 const dimText = (key: string, text: string): Row => ({ key, segments: [{ text, dim: true }] })
 
-/** A row the marker can stand on: `size` cells, and on a ground of its own when it does. */
-function marked(key: string, isMarked: boolean, segments: Segment[], size: number): Row {
+/** A row the marker can stand on, `size` cells wide: it is lit when it does, and every other one of the rest is striped. */
+function marked(key: string, isMarked: boolean, segments: Segment[], size: number, at = 0): Row {
   const row = padTo(segments, size)
-  return isMarked ? { key, segments: row.map(s => (s.press === undefined ? { ...s, bg: SELECTED_BG } : s)), mark: true } : { key, segments: row }
+  const first = row.findIndex(s => s.text.trim() !== '')
+  if (isMarked) return { key, segments: row.map((s, i) => (s.press === undefined ? { ...s, bg: 'selected' as const, ...(i === first ? { color: ACCENT, bold: true, dim: false } : {}) } : s)), mark: true }
+  return at % 2 === 1 ? { key, segments: row.map(s => ({ ...s, bg: 'stripe' as const })), stripe: true } : { key, segments: row }
 }
 
 // ---------------------------------------------------------------- header --
 
 function titleRow(data: PaneData | null, columns: number): Row {
-  const name: Segment = { text: 'timestamps', bold: true, color: TITLE }
-  const project: Segment[] = data?.project ? [{ text: `    ${data.project}`, dim: true }] : []
-  const reload: Segment[] = [{ text: '   ' }, button('reload', 'reload', 'r')]
   const open = data?.turns[data.turns.length - 1]
   const isRunning = open?.how === 'running'
-  const pill: Segment = isRunning ? { text: ' live ', bg: OK, color: ON_FILL, bold: true } : { text: ' idle ', dim: true }
   const words =
-    data === null || !data.hasSession
-      ? 'no turns yet'
-      : `${fmt(data.elapsed)} · ${isRunning && open !== undefined ? `turn ${open.n} running ${fmt(open.secs)}` : 'between turns'}`
-  const status: Segment[] = [{ text: `${words}   `, dim: true }]
-  // Each layout from the fullest down; the first that fits wins.
-  const variants: [Segment[], Segment[]][] = [
-    [[name, ...project], [...status, pill, ...reload]],
-    [[name, ...project], [pill, ...reload]],
-    [[name], [pill, ...reload]],
-    [[name], [pill, hotkey('reload', 'reload', 'r')]],
-  ]
-  for (const [left, right] of variants) {
-    if (width(left) + 1 + width(right) <= columns) return spread('title', left, right, columns)
-  }
-  return spread('title', [name], [hotkey('reload', 'reload', 'r')], columns)
+    data === null || !data.hasSession ? 'no turns yet' : `${fmt(data.elapsed)} · ${isRunning && open !== undefined ? `turn ${open.n} running ${fmt(open.secs)}` : 'between turns'}`
+  const context = [data?.project ?? '', words].filter(t => t !== '').join(' · ')
+  const status = isRunning ? ({ state: 'fine', text: 'live' } as const) : ({ state: 'neutral', text: 'idle' } as const)
+  return fromKit('title', header({ mark: MARKS.timestamps, name: 'timestamps', context, status }, columns))
 }
 
 // A tab's name where the full one does not fit: its first word.
 const shortName = (full: string) => full.split(' ')[0] ?? full
 
 function tabRow(view: PaneView, columns: number): Row {
-  // gap: the cells between two tabs; pad: the cells either side of a name.
-  const names = (label: (tab: (typeof TABS)[number]) => string, gap: number, pad: number): Segment[] =>
-    TABS.flatMap((tab, i): Segment[] => {
-      const between: Segment[] = i === 0 || gap === 0 ? [] : [{ text: ' '.repeat(gap) }]
-      const side = ' '.repeat(pad)
-      if (tab.id === view.tab) return [...between, { text: `${side}${label(tab)}${side}`, bg: SELECTED_BG, bold: true }]
-      return [...between, ...(pad > 0 ? [{ text: side }] : []), button(`tab-${tab.id}`, label(tab)), ...(pad > 0 ? [{ text: side }] : [])]
-    })
+  const active = Math.max(0, TABS.findIndex(tab => tab.id === view.tab))
+  const named = (name: (full: string) => string) => TABS.map(tab => ({ label: name(tab.full), press: { id: `tab-${tab.id}`, label: name(tab.full) } satisfies Press, key: `tab-${tab.id}` }))
+  // The names as long as they fit; where even the short ones do not, those around the open tab stay.
+  const isWhole = named(full => full).reduce((sum, tab) => sum + cells(tab.label) + 3, -1) <= columns
+  const row = fromKit('tabs', kitTabs<Press>(named(isWhole ? full => full : shortName), active, columns))
   // The digits are always there, drawn or not: a tab is one key away at any width.
-  const keys = TABS.map(tab => hotkey(`key-${tab.id}`, tab.full, tab.hotkey))
-  // The names as long as they fit, closing up before they are cut short; the digits alone last.
-  const variants: Segment[][] = [
-    names(t => t.full, 4, 1),
-    names(t => t.full, 2, 1),
-    names(t => t.full, 1, 1),
-    names(t => t.full, 0, 1),
-    names(t => shortName(t.full), 0, 1),
-    names(t => t.hotkey, 1, 1),
-  ]
-  const fits = variants.find(v => width(v) <= columns + 1) ?? clip(variants[variants.length - 1] ?? [], columns + 1)
-  // The names are padded for the open one's ground: a cell out, their text is in the column.
-  return { key: 'tabs', segments: [...fits, ...keys], hang: true }
+  return { ...row, segments: [...row.segments, ...TABS.map(tab => hotkey(`key-${tab.id}`, tab.full, tab.hotkey))] }
 }
 
 function keysRow(view: PaneView, open: Target | undefined, columns: number, above = 0, below = 0): Row {
-  const left: Segment[] = [button('down', '↓', 'j'), { text: '    ' }, button('up', '↑', 'k')]
-  // What the room does not show, either side of what it does: j and k reach it.
-  if (above > 0 || below > 0) {
-    left.push({ text: `    ${[above > 0 ? `↑ ${above} more` : '', below > 0 ? `↓ ${below} more` : ''].filter(t => t !== '').join('  ')}`, dim: true })
-  }
-  const right: Segment[] = []
-  if (open !== undefined) right.push(button('open', 'open turn', 'o'), { text: '    ' })
-  if (view.tab === 'turns') right.push(button('order', view.isByTime ? 'as they happened' : 'longest first', 's'), { text: '    ' })
-  if (view.tab === 'commands') right.push(button('order', view.isByTime ? 'slowest first' : 'most time this session', 's'), { text: '    ' })
-  if (view.tab === 'settings') right.push(button('change', 'change', 'e'), { text: '    ' }, button('type', 'type a value', 't'), { text: '    ' }, button('default', 'default', 'd'), { text: '    ' })
-  right.push({ text: '1-8: tabs', dim: true })
-  if (width(left) + 2 + width(right) <= columns) return spread('keys', left, right, columns)
-  // Too narrow for the words: the keys stay, out of sight.
-  const hidden = right.filter(s => s.press !== undefined).map(s => hotkey(s.press!.id, s.press!.label, s.press!.hotkey ?? ''))
-  return { key: 'keys', segments: [...clip(left, columns), ...hidden.filter(s => s.press?.hotkey !== '')] }
+  const press = (id: string, label: string, key: string): { key: string; does: string; press: Press } => ({ key, does: label, press: { id, label, hotkey: key } })
+  const acts = [
+    ...(open !== undefined ? [press('open', 'open turn', 'o')] : []),
+    ...(view.tab === 'turns' ? [press('order', view.isByTime ? 'as they happened' : 'longest first', 's')] : []),
+    ...(view.tab === 'commands' ? [press('order', view.isByTime ? 'slowest first' : 'most time this session', 's')] : []),
+    ...(view.tab === 'settings' ? [press('change', 'change', 'e'), press('type', 'type a value', 't'), press('default', 'default', 'd')] : []),
+    press('reload', 'reload', 'r'),
+  ]
+  // What the room does not show, against the right edge: j and k reach it.
+  const hiding = [above > 0 ? `↑ ${above} more` : '', below > 0 ? `↓ ${below} more` : ''].filter(t => t !== '').join('  ')
+  const right: Segment[] = hiding === '' ? [] : [{ text: hiding, dim: true }]
+  const room = columns - (hiding === '' ? 0 : cells(hiding) + 2)
+  const row = fromKit('keys', footer<Press>([{ key: 'j k', does: 'move' }, ...acts, { key: '1-8', does: 'tabs' }], room))
+  // A key without room for its words still works, out of sight.
+  const drawn = new Set(row.segments.map(s => s.press?.id))
+  const hidden = [press('down', 'down', 'j'), press('up', 'up', 'k'), ...acts].filter(a => !drawn.has(a.press.id)).map(a => hotkey(a.press.id, a.press.label, a.key))
+  return { key: 'keys', wide: true, segments: [...(right.length === 0 ? row.segments : spread('', row.segments, right, columns).segments), ...hidden] }
 }
 
 // -------------------------------------------------------------- overview --
 
-type Tile = { figure: string; label: string; color?: string }
+type Figure = { figure: string; label: string; color?: Tone }
 
-/** How the cards may stand: how many side by side, and the space within one. The first that fits is used. */
-const TILE_GRIDS = [
-  [8, 2],
-  [4, 2],
-  [4, 1],
-  [2, 1],
-] as const
-
-/** The headline figures as cards, each over its label: in one row, or in as many as the width asks for. */
-function tiles(all: Tile[], columns: number): Row[] {
-  const grid = TILE_GRIDS.map(([across, pad]) => {
-    const least = Array.from({ length: Math.min(across, all.length) }, (_, c) =>
-      Math.max(...all.filter((_, i) => i % across === c).map(t => Math.max(cells(t.figure), cells(t.label)))) + 2 * pad,
-    )
-    return { across: least.length, pad, least, spare: columns - (least.length + 1) - least.reduce((a, b) => a + b, 0) }
-  }).find(g => g.spare >= 0)
-  if (grid === undefined || all.length === 0) return []
-  const { across, pad, least, spare } = grid
-  // What is left is shared out evenly, so the cards end where the headings do.
-  const sizes = least.map((n, i) => n + Math.floor(spare / across) + (i < spare % across ? 1 : 0))
-  const edge = (key: string, l: string, m: string, r: string): Row => ({
-    key,
-    segments: [{ text: `${l}${sizes.map(n => '─'.repeat(n)).join(m)}${r}`, dim: true }],
-  })
-  const line = (key: string, list: Tile[], cell: (t: Tile) => Segment): Row => ({
-    key,
-    segments: [
-      { text: '│', dim: true },
-      ...sizes.flatMap((size, i): Segment[] => {
-        const t = list[i]
-        const c = t === undefined ? { text: '' } : cell(t)
-        return [{ ...c, text: padEnd(`${' '.repeat(pad)}${c.text}`, size) }, { text: '│', dim: true }]
-      }),
-    ],
-  })
-  const rows: Row[] = [edge('tiles-top', '┌', '┬', '┐')]
-  for (let from = 0; from < all.length; from += across) {
-    const list = all.slice(from, from + across)
-    if (from > 0) rows.push(edge(`tiles-between-${from}`, '├', '┼', '┤'))
-    rows.push(line(`tiles-figures-${from}`, list, t => ({ text: t.figure, color: t.color, bold: true })))
-    rows.push(line(`tiles-labels-${from}`, list, t => ({ text: t.label, dim: true })))
-  }
-  return [...rows, edge('tiles-bottom', '└', '┴', '┘')]
+/** The figures the pane leads with, four tiles that say the rest of them under their own. */
+function tiles(data: PaneData, columns: number, isRoomy: boolean): Row[] {
+  const count = (outcome: PaneCall['outcome']) => data.calls.filter(c => c.outcome === outcome).length
+  const [stopped, failed] = [count('limit'), count('fail')]
+  // Short enough for the narrowest tile: the tabs say which was which.
+  const flags = stopped > 0 && failed > 0 ? `${stopped + failed} stopped/failed` : stopped > 0 ? `${stopped} stopped` : failed > 0 ? `${failed} failed` : 'none failed'
+  const waited = data.claudeWaited
+  const all: KitTile[] = [
+    { label: 'session', figure: fmt(data.elapsed), remark: `${fmt(data.away)} away`, state: 'neutral' },
+    { label: 'you waited', figure: fmt(data.waiting), remark: `in ${plural(data.turns.length, 'turn')}`, state: 'neutral' },
+    { label: 'slow calls', figure: String(data.calls.length), remark: flags, state: failed > 0 ? 'wrong' : stopped > 0 ? 'look' : 'fine' },
+    waited === null
+      ? { label: 'over their usual', figure: String(overUsual(data).length), remark: 'of the slow calls', state: overUsual(data).length > 0 ? 'look' : 'fine' }
+      : { label: 'Claude waited', figure: waitedFigure(waited), remark: isUntimed(waited) ? 'not measured' : 'on you', state: isUntimed(waited) ? 'neutral' : waited.waitedSecs > 0 ? 'look' : 'fine' },
+  ]
+  return kitTiles(all, columns, { roomy: isRoomy && columns >= 64 }).map((row, i) => fromKit(`tiles-${i}`, row))
 }
 
-type Slice = { name: string; ms: number; color?: string }
+type Slice = { name: string; ms: number; color?: Tone }
 
 /** A composition's slices: the largest shares each in a colour, the rest of the listed calls as one, then what no call accounts for. */
 function slices(shares: Share[], wholeMs: number): Slice[] {
-  const top = shares.slice(0, SERIES.length - 1)
+  const top = shares.slice(0, SERIES.length)
   const out: Slice[] = top.map((s, i) => ({ name: s.name, ms: s.ms, color: SERIES[i] }))
   const other = shares.slice(top.length).reduce((sum, s) => sum + s.ms, 0)
   if (other > 0) out.push({ name: 'other listed calls', ms: other, color: OTHER_HUE })
@@ -248,10 +194,10 @@ const HOW_WORDS: Record<PaneTurn['how'], string> = {
 
 const CHECK_WORDS = { ok: 'passed', fail: 'failed', limit: 'was stopped at its limit' } as const
 
-function checkRow(key: string, check: PaneCheck, now: number, nameW: number): Segment[] {
+function checkRow(check: PaneCheck, now: number, nameW: number): Segment[] {
   const state = checkState(check)
   const color = state === 'fresh' ? OK : state === 'stale' ? WARN : BAD
-  const glyph = state === 'fresh' ? '✓' : state === 'stale' ? '!' : '✗'
+  const glyph = SIGNS[state === 'fresh' ? 'fine' : state === 'stale' ? 'look' : 'wrong']
   const since =
     check.changed === null
       ? check.outcome === 'ok'
@@ -262,7 +208,6 @@ function checkRow(key: string, check: PaneCheck, now: number, nameW: number): Se
           ? ' · nothing changed since'
           : ' · not run since'
         : ` · ${plural(check.changed, 'file')} changed since`
-  void key
   return [
     { text: `${glyph}  `, color, bold: true },
     { text: padEnd(fit(check.key, nameW), nameW) },
@@ -290,8 +235,8 @@ const isUntimed = (waited: PaneWaited): boolean => {
 
 const waitedFigure = (waited: PaneWaited): string => (isUntimed(waited) ? '-' : fmt(waited.waitedSecs))
 
-function waitedTile(waited: PaneWaited): Tile {
-  const color = isUntimed(waited) ? undefined : waited.waitedSecs > 0 ? TITLE : OK
+function waitedTile(waited: PaneWaited): Figure {
+  const color = isUntimed(waited) ? undefined : waited.waitedSecs > 0 ? WARN : OK
   return { figure: waitedFigure(waited), label: 'Claude waited', color }
 }
 
@@ -328,7 +273,7 @@ function waiting(waited: PaneWaited, w: number): Row[] {
       ),
     }))
   }
-  const rows: Row[] = [rule('waiting', '‖', 'Waiting on you', `${waitedFigure(waited)} Claude waited`, w), blank('gap-waiting')]
+  const rows: Row[] = [heading('waiting', 'Waiting on you', `${waitedFigure(waited)} Claude waited`, w), under('waiting')]
   for (const k of kinds) {
     const notes: string[] = []
     if (k.asked > 0) notes.push(`${k.asked} asked`)
@@ -343,12 +288,12 @@ function waiting(waited: PaneWaited, w: number): Row[] {
   return rows
 }
 
-const KIND_HUE: Record<string, string | undefined> = { stopped: WARN, checks: WARN, raised: ACCENT, slow: undefined }
+const KIND_HUE: Record<string, Tone | undefined> = { stopped: WARN, checks: WARN, raised: ACCENT, slow: undefined }
 
 /** The headline figures as one line, as many as fit, for a room too short to spend four rows on a frame. */
-function figuresLine(all: Tile[], columns: number): Row {
+function figuresLine(all: Figure[], columns: number): Row {
   let shown = all
-  const need = (list: Tile[]) => list.reduce((sum, t) => sum + cells(`${t.figure} ${t.label}`), 0) + 3 * (list.length - 1)
+  const need = (list: Figure[]) => list.reduce((sum, t) => sum + cells(`${t.figure} ${t.label}`), 0) + 3 * (list.length - 1)
   while (shown.length > 1 && need(shown) > columns) shown = shown.slice(0, -1)
   const segments: Segment[] = []
   shown.forEach((t, i) => {
@@ -358,33 +303,28 @@ function figuresLine(all: Tile[], columns: number): Row {
   return { key: 'figures', segments: clip(segments, columns) }
 }
 
-function overview(data: PaneData, view: PaneView, w: number, clock: Clock, isCompact: boolean): Body {
+function overview(data: PaneData, view: PaneView, w: number, clock: Clock, isCompact: boolean, isRoomy: boolean): Body {
   const body: Body = { rows: [], targets: [] }
   const pick = (target: Target | null) => body.targets.push(target) - 1 === view.marker
   const working = workingSeconds(data)
   const stopped = data.calls.filter(c => c.outcome === 'limit').length
   const failed = data.calls.filter(c => c.outcome === 'fail').length
-  const headline = (all: Tile[]): Row[] => (isCompact ? [figuresLine(all, w)] : tiles(all, w))
-  body.rows.push(
-    ...headline(
-      [
-        { figure: fmt(data.elapsed), label: 'session', color: 'remember' },
-        { figure: String(data.turns.length), label: 'turns', color: TURN_HUE },
-        { figure: fmt(data.waiting), label: 'you waited', color: 'merged' },
-        { figure: fmt(data.away), label: 'away', color: 'ide' },
-        { figure: String(data.calls.length), label: 'slow calls', color: ACCENT },
-        { figure: String(stopped), label: 'stopped', color: stopped > 0 ? WARN : OK },
-        { figure: String(failed), label: 'failed', color: failed > 0 ? BAD : OK },
-        // The other direction from 'you waited': the person kept Claude waiting.
-        // Last, so it is the first to go when room is short and pushes no other
-        // figure out: the rule of 'Waiting on you' repeats it.
-        ...(data.claudeWaited === null ? [] : [waitedTile(data.claudeWaited)]),
-      ],
-    ),
-    ...apart('tiles'),
-  )
+  // A short room has one line for the figures.
+  const figures: Figure[] = [
+    { figure: fmt(data.elapsed), label: 'session' },
+    { figure: String(data.turns.length), label: 'turns' },
+    { figure: fmt(data.waiting), label: 'you waited' },
+    { figure: fmt(data.away), label: 'away' },
+    { figure: String(data.calls.length), label: 'slow calls' },
+    { figure: String(stopped), label: 'stopped', color: stopped > 0 ? WARN : OK },
+    { figure: String(failed), label: 'failed', color: failed > 0 ? BAD : OK },
+    // The other direction from 'you waited': the person kept Claude waiting.
+    // Last, so it is the first to go when room is short: 'Waiting on you' repeats it.
+    ...(data.claudeWaited === null ? [] : [waitedTile(data.claudeWaited)]),
+  ]
+  body.rows.push(...(isCompact ? [figuresLine(figures, w)] : tiles(data, w + 2 * reachOf(isRoomy), isRoomy)), ...apart('tiles'))
 
-  body.rows.push(rule('went', '◷', 'Where the time went', working > 0 ? `${fmt(working)} working` : '', w), blank('gap-went'))
+  body.rows.push(heading('went', 'Where the time went', working > 0 ? `${fmt(working)} working` : '', w), under('went'))
   if (working <= 0) body.rows.push(dimText('went-none', 'No turn has finished yet.'))
   else {
     const beside = besideSeconds(data.calls)
@@ -399,7 +339,7 @@ function overview(data: PaneData, view: PaneView, w: number, clock: Clock, isCom
   body.rows.push(...apart('went-end'))
 
   const over = overUsual(data)
-  body.rows.push(rule('over', '▲', 'Over their usual', over.length > 0 ? plural(over.length, 'call') : '', w, WARN), blank('gap-over'))
+  body.rows.push(heading('over', 'Over their usual', over.length > 0 ? plural(over.length, 'call') : '', w), under('over'))
   if (over.length === 0) body.rows.push(dimText('over-none', 'No call ran well over its usual time.'))
   else {
     const top = over.slice(0, 5)
@@ -417,29 +357,29 @@ function overview(data: PaneData, view: PaneView, w: number, clock: Clock, isCom
       ]
       const turn = o.turn === undefined ? '' : `turn ${o.turn}`
       const isMarked = pick(o.turn === undefined ? null : { turn: o.turn })
-      body.rows.push(marked(`over-${i}`, isMarked, spread('', left, [{ text: turn, dim: true }], w).segments, w))
+      body.rows.push(marked(`over-${i}`, isMarked, spread('', left, [{ text: turn, dim: true }], w).segments, w, i))
     })
   }
   body.rows.push(...apart('over-end'))
 
   const byTurn = callsByTurn(data)
   const longest = [...data.turns].sort((a, b) => b.secs - a.secs).slice(0, 5)
-  body.rows.push(rule('longest', '≡', 'Longest turns', data.turns.length > 0 ? plural(data.turns.length, 'turn') : '', w), blank('gap-longest'))
+  body.rows.push(heading('longest', 'Longest turns', data.turns.length > 0 ? plural(data.turns.length, 'turn') : '', w), under('longest'))
   if (longest.length === 0) body.rows.push(dimText('longest-none', 'No turns recorded yet.'))
   else {
     const most = Math.max(1, ...longest.map(t => t.secs))
-    for (const t of longest) {
+    longest.forEach((t, i) => {
       const listed = ownSeconds(byTurn.get(t.n) ?? [])
       const left: Segment[] = [
         { text: padEnd(`#${t.n}`, 7) },
         { text: clock(t.start), dim: true },
         { text: padStart(fmt(t.secs), 11), bold: true },
         { text: '    ' },
-        ...bar(t.secs / most, Math.max(4, Math.min(24, w - 48)), t.how === 'running' ? ACCENT : TURN_HUE),
+        ...bar(t.secs / most, Math.max(4, Math.min(24, w - 48)), t.how === 'running' ? ACCENT : SECOND),
       ]
       const note = t.how === 'running' ? 'running' : listed > 0 ? `${fmt(listed)} in calls` : ''
-      body.rows.push(marked(`longest-${t.n}`, pick({ turn: t.n }), spread('', left, [{ text: note, dim: true }], w).segments, w))
-    }
+      body.rows.push(marked(`longest-${t.n}`, pick({ turn: t.n }), spread('', left, [{ text: note, dim: true }], w).segments, w, i))
+    })
   }
   body.rows.push(...apart('longest-end'))
 
@@ -447,16 +387,16 @@ function overview(data: PaneData, view: PaneView, w: number, clock: Clock, isCom
   // out of a short room, and the page would open scrolled past its figures.
   if (data.claudeWaited !== null) body.rows.push(...waiting(data.claudeWaited, w))
 
-  body.rows.push(rule('checks', '✓', 'Checks', checksSummary(data.checks), w, OK), blank('gap-checks'))
+  body.rows.push(heading('checks', 'Checks', checksSummary(data.checks), w), under('checks'))
   if (data.checks.length === 0) body.rows.push(dimText('checks-none', 'No check has run yet: a command with test, lint, check or build in it.'))
   else {
     const newest = [...data.checks].sort((a, b) => b.at - a.at).slice(0, 4)
     const nameW = Math.min(30, Math.max(...newest.map(c => cells(c.key))))
-    newest.forEach((c, i) => body.rows.push({ key: `checks-${i}`, segments: clip(checkRow('', c, data.now, nameW), w) }))
+    newest.forEach((c, i) => body.rows.push({ key: `checks-${i}`, segments: clip(checkRow(c, data.now, nameW), w) }))
   }
   body.rows.push(...apart('checks-end'))
 
-  body.rows.push(rule('told', '⚑', 'Told Claude', data.told.length > 0 ? plural(data.told.length, 'note') : '', w), blank('gap-told'))
+  body.rows.push(heading('told', 'Told Claude', data.told.length > 0 ? plural(data.told.length, 'note') : '', w), under('told'))
   if (data.told.length === 0) body.rows.push(dimText('told-none', 'Nothing yet this session.'))
   else {
     const lead = 5 + 4 + 11
@@ -495,8 +435,8 @@ function windowOf(length: number, marker: number, room: number): { start: number
 const more = (key: string, n: number, arrow: string): Row => dimText(key, `${arrow} ${n} more`)
 
 function callFlags(call: PaneCall, usual: Map<string, number>): Segment[] {
-  if (call.outcome === 'limit') return [{ text: '    ■ stopped at its limit', color: WARN }]
-  if (call.outcome === 'fail') return [{ text: '    ✗ failed', color: BAD }]
+  if (call.outcome === 'limit') return [{ text: `    ${SIGNS.look} stopped at its limit`, color: WARN }]
+  if (call.outcome === 'fail') return [{ text: `    ${SIGNS.wrong} failed`, color: BAD }]
   const u = call.key === null ? undefined : usual.get(call.key)
   if (u === undefined || u < 1) return []
   const ratio = call.ms / 1000 / u
@@ -505,7 +445,7 @@ function callFlags(call: PaneCall, usual: Map<string, number>): Segment[] {
 
 function turnDetail(turn: PaneTurn, calls: PaneCall[], usual: Map<string, number>, w: number, clock: Clock): Row[] {
   const until = turn.how === 'running' ? 'now' : clock(turn.start + turn.secs)
-  const rows: Row[] = [rule('detail', '◆', `#${turn.n} · ${clock(turn.start)} → ${until}`, HOW_WORDS[turn.how], w, ACCENT), blank('gap-detail')]
+  const rows: Row[] = [titled('detail', `#${turn.n} · ${clock(turn.start)} → ${until}`, HOW_WORDS[turn.how], w), under('detail')]
   const listed = ownSeconds(calls)
   const beside = besideSeconds(calls)
   const own = calls.filter(c => !c.isSubagent).length
@@ -527,6 +467,9 @@ function turnDetail(turn: PaneTurn, calls: PaneCall[], usual: Map<string, number
   ran.forEach((call, i) => {
     const name = callName(call)
     const color = hue.get(name)
+    // The name gives way to what is said about the call.
+    const flags = callFlags(call, usual)
+    const nameW = Math.max(8, w - 25 - width(flags))
     rows.push({
       key: `detail-call-${i}`,
       segments: clip(
@@ -535,8 +478,8 @@ function turnDetail(turn: PaneTurn, calls: PaneCall[], usual: Map<string, number
           { text: padStart(fmt(call.ms / 1000), 10), bold: true },
           { text: '    ' },
           color === undefined || color === OTHER_HUE ? { text: '·  ', dim: true } : { text: '■  ', color },
-          { text: name },
-          ...callFlags(call, usual),
+          { text: fit(name, nameW) },
+          ...flags,
         ],
         w,
       ),
@@ -567,21 +510,26 @@ function turnFlags(turn: PaneTurn, calls: PaneCall[], usual: Map<string, number>
   const stopped = calls.filter(c => c.outcome === 'limit').length
   const failed = calls.filter(c => c.outcome === 'fail').length
   const out: Segment[] = []
-  if (over > 0) out.push({ text: `▲${over} `, color: WARN })
-  if (stopped > 0) out.push({ text: `■${stopped} `, color: WARN })
-  if (failed > 0) out.push({ text: `✗${failed} `, color: BAD })
+  if (over + stopped > 0) out.push({ text: `${SIGNS.look}${over + stopped} `, color: WARN })
+  if (failed > 0) out.push({ text: `${SIGNS.wrong}${failed} `, color: BAD })
   return out
 }
 
-/** A list and the marked row's detail: side by side where there is room, else one above the other. */
-function split(list: Row[], detail: Row[], listW: number, isWide: boolean): Row[] {
+/**
+ * A list and the marked row's detail in a panel: side by side where there is
+ * room, the panel ending at the pane's margin, else one above the other.
+ */
+function split(list: Row[], detailOf: (w: number) => Row[], listW: number, w: number, isWide: boolean, isRoomy: boolean): Row[] {
+  const size = isWide ? w - listW - COLUMN_GAP + reachOf(isRoomy) : w + 2 * reachOf(isRoomy)
+  const rows = detailOf(panelRoom(size, isRoomy))
+  const detail = panel('detail', isRoomy ? rows : tight(rows), size, isRoomy)
   return isWide ? beside(list, detail, listW, COLUMN_GAP) : [...list, ...apart('split'), ...detail]
 }
 
-function turns(data: PaneData, view: PaneView, w: number, room: number, clock: Clock): Body {
+function turns(data: PaneData, view: PaneView, w: number, room: number, clock: Clock, isRoomy: boolean): Body {
   const order = turnOrder(data, view.isByTime)
   if (order.length === 0) {
-    return { rows: [rule('turns', '≡', 'Turns', '', w), blank('gap-turns'), dimText('turns-none', 'No turns recorded yet in this session.')], targets: [] }
+    return { rows: [heading('turns', 'Turns', '', w), under('turns'), dimText('turns-none', 'No turns recorded yet in this session.')], targets: [] }
   }
   const isWide = w >= 100
   const listW = isWide ? Math.min(60, Math.floor(w * 0.46)) : w
@@ -590,9 +538,9 @@ function turns(data: PaneData, view: PaneView, w: number, room: number, clock: C
   const most = Math.max(1, ...order.map(t => t.secs))
   const barW = Math.max(0, listW - 50)
   const list: Row[] = [
-    rule('turns', '≡', 'Turns', `${order.length} · ${view.isByTime ? 'longest first' : 'as they happened'}`, listW),
-    blank('gap-turns'),
-    dimText('turns-head', `${padEnd('#', 7)}${padEnd('start', 5)}${padStart('took', 10)}${' '.repeat(barW >= 4 ? barW + 4 : 0)}${padStart('in calls', 12)}`),
+    heading('turns', 'Turns', `${order.length} · ${view.isByTime ? 'longest first' : 'as they happened'}`, listW),
+    under('turns'),
+    heads('turns-head', `${padEnd('#', 7)}${padEnd('start', 5)}${padStart('took', 10)}${' '.repeat(barW >= 4 ? barW + 4 : 0)}${padStart('in calls', 12)}`),
   ]
   // A stacked pane gives the list about half its rows; side by side it has them all.
   const listRoom = Math.max(3, (isWide ? room : Math.floor(room / 2)) - 5)
@@ -610,20 +558,21 @@ function turns(data: PaneData, view: PaneView, w: number, room: number, clock: C
           { text: padEnd(`#${t.n}`, 7) },
           { text: padEnd(clock(t.start), 5), dim: true },
           { text: padStart(fmt(t.secs), 10), bold: true },
-          ...(barW >= 4 ? [{ text: '    ' }, ...bar(t.secs / most, barW, t.how === 'running' ? ACCENT : TURN_HUE)] : []),
+          ...(barW >= 4 ? [{ text: '    ' }, ...bar(t.secs / most, barW, t.how === 'running' ? ACCENT : SECOND)] : []),
           { text: padStart(listed > 0 ? fmt(listed) : '', 12), dim: true },
           { text: '   ' },
           ...turnFlags(t, calls, usual),
         ],
         listW,
+        i,
       ),
     )
   })
   const below = order.length - win.start - win.shown
   if (below > 0) list.push(more('turns-below', below, '↓'))
   const chosen = order[marker]
-  const detail = chosen === undefined ? [] : turnDetail(chosen, byTurn.get(chosen.n) ?? [], usual, isWide ? w - listW - COLUMN_GAP : w, clock)
-  return { rows: split(list, detail, listW, isWide), targets: order.map(() => null) }
+  const detailOf = (room: number) => (chosen === undefined ? [] : turnDetail(chosen, byTurn.get(chosen.n) ?? [], usual, room, clock))
+  return { rows: split(list, detailOf, listW, w, isWide, isRoomy), targets: order.map(() => null) }
 }
 
 // -------------------------------------------------------------- commands --
@@ -636,16 +585,16 @@ function commandOrder(data: PaneData, isByTime: boolean): PaneCommand[] {
 }
 
 function commandDetail(data: PaneData, command: PaneCommand, w: number, clock: Clock): Row[] {
-  const rows: Row[] = [rule('detail', '◆', fit(command.key, Math.max(8, w - 12)), '', w, ACCENT), blank('gap-detail')]
+  const rows: Row[] = [titled('detail', command.key, '', w), under('detail')]
   const line = (key: string, segments: Segment[]) => rows.push({ key, segments: clip(segments, w) })
   if (command.runs >= 3) line('cmd-usual', [{ text: `usually ${span(command.medianMs)}`, bold: true }, { text: `    over ${plural(command.runs, 'finished run')}`, dim: true }])
   else if (command.runs > 0) line('cmd-usual', [{ text: `${plural(command.runs, 'finished run')}`, bold: true }, { text: '    too few for a usual time', dim: true }])
   else line('cmd-usual', [{ text: 'never seen to finish', bold: true }])
   if (command.runs > 0) line('cmd-range', [{ text: `longest ${span(command.maxMs)}    last ${span(command.lastMs)}`, dim: true }])
   if (command.stopped + command.failed > 0) rows.push(blank('gap-cmd-flags'))
-  if (command.stopped > 0) line('cmd-stopped', [{ text: `■ stopped at its limit ${plural(command.stopped, 'time')}, last at ${fmt(command.limitMs / 1000)}`, color: WARN }])
-  if (command.failed > 0) line('cmd-failed', [{ text: `✗ ${plural(command.failed, 'run')} failed`, color: BAD }])
-  rows.push(blank('gap-cmd'), blank('gap-cmd-more'), rule('cmd-session', '◷', 'This session', '', w), blank('gap-cmd-session'))
+  if (command.stopped > 0) line('cmd-stopped', [{ text: `${SIGNS.look} stopped at its limit ${plural(command.stopped, 'time')}, last at ${fmt(command.limitMs / 1000)}`, color: WARN }])
+  if (command.failed > 0) line('cmd-failed', [{ text: `${SIGNS.wrong} ${plural(command.failed, 'run')} failed`, color: BAD }])
+  rows.push(blank('gap-cmd'), heading('cmd-session', 'This session', '', w), under('cmd-session'))
   const mine = data.calls.filter(c => c.key === command.key)
   if (mine.length === 0) rows.push(dimText('cmd-none', 'Not run for five seconds or more in this session.'))
   const byTurn = callsByTurn(data)
@@ -675,9 +624,9 @@ function approvals(data: PaneData, w: number): Row[] {
   const note = `${data.approvals.length} · most waiting first`
   const rows: Row[] = [
     ...apart('approvals-above'),
-    rule('approvals', '‖', 'Approvals', note, w),
-    blank('gap-approvals'),
-    { key: 'approvals-head', segments: clip([{ text: `${padEnd('asked for', nameW)}${padStart('asked', 7)}${padStart('typical', colW)}${padStart('longest', colW)}`, dim: true }], w) },
+    heading('approvals', 'Approvals', note, w),
+    under('approvals'),
+    heads('approvals-head', fit(`${padEnd('asked for', nameW)}${padStart('asked', 7)}${padStart('typical', colW)}${padStart('longest', colW)}`, w)),
   ]
   top.forEach((a, i) =>
     rows.push({
@@ -688,7 +637,7 @@ function approvals(data: PaneData, w: number): Row[] {
           { text: padStart(String(a.asked), 7), dim: true },
           { text: padStart(span(a.typicalMs), colW), bold: true },
           { text: padStart(span(a.longestMs), colW), dim: true },
-          ...(a.denied > 0 ? [{ text: `${' '.repeat(gap)}${a.denied} denied`, color: WARN }] : []),
+          ...(a.denied > 0 ? [{ text: `${' '.repeat(gap)}${a.denied} denied`, color: WARN } satisfies Segment] : []),
         ],
         w,
       ),
@@ -698,12 +647,12 @@ function approvals(data: PaneData, w: number): Row[] {
   return rows
 }
 
-function commands(data: PaneData, view: PaneView, w: number, room: number, clock: Clock): Body {
+function commands(data: PaneData, view: PaneView, w: number, room: number, clock: Clock, isRoomy: boolean): Body {
   const order = commandOrder(data, view.isByTime)
-  const head = rule('commands', '◔', 'Commands', data.project === null ? '' : `${order.length} remembered in ${data.project}`, w)
+  const head = heading('commands', 'Commands', data.project === null ? '' : `${order.length} remembered in ${data.project}`, w)
   if (order.length === 0) {
     const why = data.project === null ? 'This directory is not in a project, so nothing is remembered here.' : 'Nothing remembered for this project yet.'
-    return { rows: [head, blank('gap-commands'), dimText('commands-none', why), ...approvals(data, w)], targets: [] }
+    return { rows: [head, under('commands'), dimText('commands-none', why), ...approvals(data, w)], targets: [] }
   }
   const isWide = w >= 100
   const listW = isWide ? Math.min(64, Math.floor(w * 0.5)) : w
@@ -712,9 +661,9 @@ function commands(data: PaneData, view: PaneView, w: number, room: number, clock
   const barW = Math.max(0, listW - nameW - 38)
   const most = Math.max(1, ...order.map(c => c.medianMs))
   const list: Row[] = [
-    rule('commands', '◔', 'Commands', `${order.length} · ${view.isByTime ? 'most time this session' : 'slowest first'}`, listW),
-    blank('gap-commands'),
-    dimText('commands-head', `${padEnd('command', nameW)}${padStart('runs', 6)}${padStart('usual', 9)}${padStart('longest', 9)}`),
+    heading('commands', 'Commands', `${order.length} · ${view.isByTime ? 'most time this session' : 'slowest first'}`, listW),
+    under('commands'),
+    heads('commands-head', `${padEnd('command', nameW)}${padStart('runs', 6)}${padStart('usual', 9)}${padStart('longest', 9)}`),
   ]
   const listRoom = Math.max(3, (isWide ? room : Math.floor(room / 2)) - 5)
   const marker = Math.min(view.marker, order.length - 1)
@@ -722,8 +671,8 @@ function commands(data: PaneData, view: PaneView, w: number, room: number, clock
   if (win.start > 0) list.push(more('commands-above', win.start, '↑'))
   order.slice(win.start, win.start + win.shown).forEach((c, i) => {
     const flags: Segment[] = []
-    if (c.stopped > 0) flags.push({ text: `■${c.stopped} `, color: WARN })
-    if (c.failed > 0) flags.push({ text: `✗${c.failed} `, color: BAD })
+    if (c.stopped > 0) flags.push({ text: `${SIGNS.look}${c.stopped} `, color: WARN })
+    if (c.failed > 0) flags.push({ text: `${SIGNS.wrong}${c.failed} `, color: BAD })
     list.push(
       marked(
         `command-${win.start + i}`,
@@ -733,30 +682,31 @@ function commands(data: PaneData, view: PaneView, w: number, room: number, clock
           { text: padStart(String(c.runs), 6), dim: true },
           { text: padStart(c.runs >= 3 ? span(c.medianMs) : '', 9), bold: true },
           { text: padStart(c.runs > 0 ? span(c.maxMs) : '', 9), dim: true },
-          ...(barW >= 4 ? [{ text: '    ' }, ...bar(c.medianMs / most, barW, TURN_HUE)] : []),
+          ...(barW >= 4 ? [{ text: '    ' }, ...bar(c.medianMs / most, barW, SECOND)] : []),
           { text: '   ' },
           ...flags,
         ],
         listW,
+        i,
       ),
     )
   })
   const below = order.length - win.start - win.shown
   if (below > 0) list.push(more('commands-below', below, '↓'))
   const chosen = order[marker]
-  const detail = chosen === undefined ? [] : commandDetail(data, chosen, isWide ? w - listW - COLUMN_GAP : w, clock)
-  return { rows: [...split(list, detail, listW, isWide), ...approvals(data, w)], targets: order.map(() => null) }
+  const detailOf = (room: number) => (chosen === undefined ? [] : commandDetail(data, chosen, room, clock))
+  return { rows: [...split(list, detailOf, listW, w, isWide, isRoomy), ...approvals(data, w)], targets: order.map(() => null) }
 }
 
 // ---------------------------------------------------------------- checks --
 
 function checks(data: PaneData, view: PaneView, w: number): Body {
-  const rows: Row[] = [rule('checks', '✓', 'Checks', checksSummary(data.checks), w, OK), blank('gap-checks')]
+  const rows: Row[] = [heading('checks', 'Checks', checksSummary(data.checks), w), under('checks')]
   const newest = [...data.checks].sort((a, b) => b.at - a.at)
   if (newest.length === 0) rows.push(dimText('checks-none', 'No check has run in this session yet.'))
   else {
     const nameW = Math.min(36, Math.max(...newest.map(c => cells(c.key))))
-    newest.forEach((c, i) => rows.push(marked(`check-${i}`, i === Math.min(view.marker, newest.length - 1), checkRow('', c, data.now, nameW), w)))
+    newest.forEach((c, i) => rows.push(marked(`check-${i}`, i === Math.min(view.marker, newest.length - 1), checkRow(c, data.now, nameW), w, i)))
   }
   rows.push(...apart('checks-note'))
   const note =
@@ -769,7 +719,7 @@ function checks(data: PaneData, view: PaneView, w: number): Body {
 
 function told(data: PaneData, view: PaneView, w: number, room: number, clock: Clock): Body {
   const notes = [...data.told].sort((a, b) => b.at - a.at)
-  const rows: Row[] = [rule('told', '⚑', 'Told Claude', notes.length > 0 ? `${plural(notes.length, 'note')} · newest first` : '', w), blank('gap-told')]
+  const rows: Row[] = [heading('told', 'Told Claude', notes.length > 0 ? `${plural(notes.length, 'note')} · newest first` : '', w), under('told')]
   if (notes.length === 0) {
     rows.push(dimText('told-none', 'Nothing has been said to Claude about time in this session yet.'))
     return { rows, targets: [] }
@@ -816,7 +766,7 @@ export function dayLabel(date: string): string {
 function history(data: PaneData, view: PaneView, w: number, room: number): Body {
   const all = days(data.history)
   const total = data.history.reduce((sum, s) => sum + s.secs, 0)
-  const rows: Row[] = [rule('history', '▤', 'Past sessions', all.length > 0 ? `${plural(data.history.length, 'session')} · ${fmt(total)}` : '', w), blank('gap-history')]
+  const rows: Row[] = [heading('history', 'Past sessions', all.length > 0 ? `${plural(data.history.length, 'session')} · ${fmt(total)}` : '', w), under('history')]
   if (all.length === 0) {
     rows.push(dimText('history-none', 'No finished session recorded yet.'))
     return { rows, targets: [] }
@@ -835,7 +785,7 @@ function history(data: PaneData, view: PaneView, w: number, room: number): Body 
   const win = windowOf(all.length, marker, Math.max(3, room - 4 - projectRows))
   const most = Math.max(1, ...all.map(d => d.secs))
   const barW = Math.max(0, Math.min(28, w - 64))
-  rows.push(dimText('history-head', `${padEnd('day', 11)}${padStart('sessions', 10)}${padStart('time', 11)}${' '.repeat(barW >= 4 ? barW + 4 : 0)}${padStart('you waited', 19)}${padStart('turns', 9)}`))
+  rows.push(heads('history-head', `${padEnd('day', 11)}${padStart('sessions', 10)}${padStart('time', 11)}${' '.repeat(barW >= 4 ? barW + 4 : 0)}${padStart('you waited', 19)}${padStart('turns', 9)}`))
   if (win.start > 0) rows.push(more('history-above', win.start, '↑'))
   all.slice(win.start, win.start + win.shown).forEach((d, i) => {
     const pct = d.secs > 0 ? `${Math.round((d.waited / d.secs) * 100)}%` : ''
@@ -847,19 +797,20 @@ function history(data: PaneData, view: PaneView, w: number, room: number): Body 
           { text: padEnd(dayLabel(d.date), 11) },
           { text: padStart(String(d.sessions), 10), dim: true },
           { text: padStart(fmt(d.secs), 11), bold: true },
-          ...(barW >= 4 ? [{ text: '    ' }, ...bar(d.secs / most, barW, TURN_HUE)] : []),
+          ...(barW >= 4 ? [{ text: '    ' }, ...bar(d.secs / most, barW, SECOND)] : []),
           { text: padStart(fmt(d.waited), 13) },
           { text: padStart(pct, 6), dim: true },
           { text: padStart(String(d.turns), 9), dim: true },
         ],
         w,
+        i,
       ),
     )
   })
   const below = all.length - win.start - win.shown
   if (below > 0) rows.push(more('history-below', below, '↓'))
   if (topProjects.length > 0) {
-    rows.push(...apart('projects'), rule('projects', '◫', 'By project', '', w), blank('gap-projects-head'))
+    rows.push(...apart('projects'), heading('projects', 'By project', '', w), under('projects-head'))
     const nameW = Math.min(30, Math.max(...topProjects.map(([name]) => cells(name))))
     const top = Math.max(1, ...topProjects.map(([, p]) => p.secs))
     topProjects.forEach(([name, p], i) =>
@@ -871,7 +822,7 @@ function history(data: PaneData, view: PaneView, w: number, room: number): Body 
             { text: padStart(plural(p.sessions, 'session'), 14), dim: true },
             { text: padStart(fmt(p.secs), 11), bold: true },
             { text: '    ' },
-            ...bar(p.secs / top, Math.max(4, Math.min(28, w - nameW - 30)), TURN_HUE),
+            ...bar(p.secs / top, Math.max(4, Math.min(28, w - nameW - 30)), SECOND),
           ],
           w,
         ),
@@ -894,12 +845,12 @@ function shownValue(setting: PaneSetting): Segment {
 }
 
 function settingDetail(data: PaneData, setting: PaneSetting, w: number): Row[] {
-  const rows: Row[] = [rule('detail', '◆', setting.key, '', w, ACCENT), blank('gap-detail')]
+  const rows: Row[] = [heading('detail', setting.key, '', w), under('detail')]
   wrap(setting.describes === '' ? 'No description.' : `${setting.describes[0]?.toUpperCase() ?? ''}${setting.describes.slice(1)}.`, Math.max(10, Math.min(MEASURE, w))).forEach((line, i) =>
     rows.push({ key: `setting-says-${i}`, segments: [{ text: line }] }),
   )
   rows.push(blank('gap-setting'))
-  const fact = (key: string, label: string, value: string, color?: string) =>
+  const fact = (key: string, label: string, value: string, color?: Tone) =>
     wrap(value, Math.max(8, w - 12)).forEach((line, i) =>
       rows.push({ key: `${key}-${i}`, segments: clip([{ text: padEnd(i === 0 ? label : '', 12), dim: true }, { text: line, color }], w) }),
     )
@@ -909,28 +860,28 @@ function settingDetail(data: PaneData, setting: PaneSetting, w: number): Row[] {
   fact('setting-flag', 'by hand', `setup.sh --only --${setting.flag}=VALUE`)
   if (setting.isPinned) {
     rows.push(blank('gap-setting-pinned'))
-    wrap(`⚑ ${data.projectConfig ?? 'A project config'} sets this, and a project's config wins: a change to your own does nothing in this project.`, Math.max(10, Math.min(MEASURE, w))).forEach((line, i) =>
+    wrap(`${SIGNS.look} ${data.projectConfig ?? 'A project config'} sets this, and a project's config wins: a change to your own does nothing in this project.`, Math.max(10, Math.min(MEASURE, w))).forEach((line, i) =>
       rows.push({ key: `setting-pinned-${i}`, segments: [{ text: line, color: WARN }] }),
     )
   }
   return rows
 }
 
-function settings(data: PaneData, view: PaneView, w: number, room: number): Body {
+function settings(data: PaneData, view: PaneView, w: number, room: number, isRoomy: boolean): Body {
   const all = data.settings
   if (all.length === 0) {
-    return { rows: [rule('settings', '◇', 'Settings', '', w), blank('gap-settings'), dimText('settings-none', 'The settings could not be read.')], targets: [] }
+    return { rows: [heading('settings', 'Settings', '', w), under('settings'), dimText('settings-none', 'The settings could not be read.')], targets: [] }
   }
   const isWide = w >= 100
   const listW = isWide ? Math.min(56, Math.floor(w * 0.5)) : w
   const marker = Math.min(view.marker, all.length - 1)
-  const list: Row[] = [rule('settings', '◇', 'Settings', fit(data.configFile ?? '', Math.max(0, listW - 20)), listW)]
+  const list: Row[] = [heading('settings', 'Settings', fit(data.configFile ?? '', Math.max(0, listW - 20)), listW)]
   // What the last change came to, where the eye already is.
   if (view.note !== null) {
     list.push(blank('gap-settings-note'))
     wrap(view.note, Math.max(10, listW)).forEach((line, i) => list.push({ key: `settings-note-${i}`, segments: [{ text: line, color: ACCENT }] }))
   }
-  list.push(blank('gap-settings'))
+  list.push(under('settings'))
   // Stacked, the detail under the list is about a dozen rows; the list has the rest.
   const listRoom = Math.max(3, (isWide ? room : Math.max(Math.floor(room / 2), room - 12)) - list.length - 2)
   const win = windowOf(all.length, marker, listRoom)
@@ -938,7 +889,7 @@ function settings(data: PaneData, view: PaneView, w: number, room: number): Body
   all.slice(win.start, win.start + win.shown).forEach((setting, i) => {
     const isMarked = win.start + i === marker
     const state: Segment[] = []
-    if (setting.isPinned) state.push({ text: '   ⚑ project', color: WARN })
+    if (setting.isPinned) state.push({ text: `   ${SIGNS.look} project`, color: WARN })
     else if (setting.value !== setting.def) state.push({ text: '   changed', dim: true })
     const valueW = Math.max(8, listW - 18 - 12)
     // The marked setting being typed shows a field where its value stands.
@@ -946,13 +897,13 @@ function settings(data: PaneData, view: PaneView, w: number, room: number): Body
       isMarked && view.editing === setting.key
         ? { text: ' '.repeat(valueW), field: { id: 'value', value: setting.value, placeholder: setting.empty ?? 'value' } }
         : { ...shownValue(setting), text: padEnd(fit(shownValue(setting).text, valueW), valueW) }
-    list.push(marked(`setting-${setting.key}`, isMarked, [{ text: padEnd(setting.key, 18) }, value, ...state], listW))
+    list.push(marked(`setting-${setting.key}`, isMarked, [{ text: padEnd(setting.key, 18) }, value, ...state], listW, i))
   })
   const below = all.length - win.start - win.shown
   if (below > 0) list.push(more('settings-below', below, '↓'))
   const chosen = all[marker]
-  const detail = chosen === undefined ? [] : settingDetail(data, chosen, isWide ? w - listW - COLUMN_GAP : w)
-  return { rows: split(list, detail, listW, isWide), targets: all.map(() => null) }
+  const detailOf = (room: number) => (chosen === undefined ? [] : settingDetail(data, chosen, room))
+  return { rows: split(list, detailOf, listW, w, isWide, isRoomy), targets: all.map(() => null) }
 }
 
 // ---------------------------------------------------------------- doctor --
@@ -961,8 +912,8 @@ function doctor(data: PaneData, w: number): Body {
   const shown = data.doctor.filter((line, i) => !(i === 0 && /doctor$/i.test(line.trim())))
   const verdict = [...shown].reverse().find(l => l.trim() !== '') ?? ''
   const isClean = verdict === 'No problems found.'
-  const rows: Row[] = [rule('doctor', '◉', 'Doctor', isClean ? 'no problems found' : '', w, isClean ? OK : WARN)]
-  if (shown.length === 0) rows.push(blank('gap-doctor'), dimText('doctor-none', 'The doctor did not report.'))
+  const rows: Row[] = [heading('doctor', 'Doctor', isClean ? 'no problems found' : '', w)]
+  if (shown.length === 0) rows.push(under('doctor'), dimText('doctor-none', 'The doctor did not report.'))
   shown.forEach((line, i) => {
     if (line.trim() === '') rows.push(blank(`gap-doctor-${i}`))
     else if (line === verdict) rows.push({ key: `doctor-${i}`, segments: clip([{ text: line, color: isClean ? OK : WARN, bold: true }], w) })
@@ -975,14 +926,14 @@ function doctor(data: PaneData, w: number): Body {
 
 // ------------------------------------------------------------------ pane --
 
-function bodyOf(data: PaneData, view: PaneView, w: number, room: number, clock: Clock, isCompact: boolean): Body {
+function bodyOf(data: PaneData, view: PaneView, w: number, room: number, clock: Clock, isCompact: boolean, isRoomy: boolean): Body {
   switch (view.tab) {
     case 'overview':
-      return overview(data, view, w, clock, isCompact)
+      return overview(data, view, w, clock, isCompact, isRoomy)
     case 'turns':
-      return turns(data, view, w, room, clock)
+      return turns(data, view, w, room, clock, isRoomy)
     case 'commands':
-      return commands(data, view, w, room, clock)
+      return commands(data, view, w, room, clock, isRoomy)
     case 'checks':
       return checks(data, view, w)
     case 'told':
@@ -990,7 +941,7 @@ function bodyOf(data: PaneData, view: PaneView, w: number, room: number, clock: 
     case 'history':
       return history(data, view, w, room)
     case 'settings':
-      return settings(data, view, w, room)
+      return settings(data, view, w, room, isRoomy)
     case 'doctor':
       return doctor(data, w)
   }
@@ -1004,17 +955,20 @@ export function markerCount(data: PaneData | null, view: PaneView, columns: numb
 // Below this many rows the pane is in the classic layout's seat above the
 // prompt, or in a very short dock: every row has to earn its place.
 const COMPACT_BELOW = 26
+// From this many rows the title, the tabs, the page and the keys stand apart.
+const APART_FROM = 16
 
-// The cells left empty either side of the pane; the marker is drawn in the left one.
-const MARGIN = 3
+/** The cells a ground reaches past the text on it: an edge, and the air beside it. */
+const reachOf = (isRoomy: boolean): number => (isRoomy ? 3 : 2)
 
 /**
  * The whole pane, in exactly the room it has: the title and the tabs, the
  * open tab's body with a margin either side, and the keys on the last row.
  *
- * A room of fewer than COMPACT_BELOW rows gets the compact form: the title
- * and the tabs with nothing between them, no blank rows, and the headline
- * figures on one line rather than in a frame.
+ * A room of 60 columns by 32 rows or more is set roomy: air in the tiles and
+ * the panels and a blank row under every title. A smaller one goes without,
+ * and one of fewer than COMPACT_BELOW rows has the headline figures on one
+ * line rather than in tiles. The blank row between two parts always stays.
  *
  * A body taller than its room is shown through a window, never left for the
  * surface to scroll: the keys would scroll away with it. The window starts
@@ -1025,29 +979,36 @@ const MARGIN = 3
  * there are: the rows the marker can stand on, then the steps past them.
  */
 export function paneLayout(data: PaneData | null, view: PaneView, columns: number, height: number, clock: Clock): Layout {
-  const inner = Math.max(1, columns - 2 * MARGIN)
+  const isRoomy = hasRoom(columns, height)
+  const margin = isRoomy ? 2 : 1
+  const reach = reachOf(isRoomy)
+  const outer = Math.max(1, columns - 2 * margin)
+  const inner = Math.max(1, outer - 2 * reach)
   const pad = (row: Row): Row => {
-    if (row.hang === true) return { key: row.key, segments: [{ text: ' '.repeat(MARGIN - 1) }, ...clip(row.segments, inner + 1)] }
-    const lead: Segment[] = row.mark === true ? [{ text: ' ' }, { text: '› ', color: ACCENT, bold: true, bg: SELECTED_BG }] : [{ text: ' '.repeat(MARGIN) }]
-    // A marked row's ground ends a cell past its text, unless a detail stands beside it.
-    const end: Segment[] = row.mark === true && row.segments[row.segments.length - 1]?.bg !== undefined ? [{ text: ' ', bg: SELECTED_BG }] : []
-    return { key: row.key, segments: [...lead, ...clip(row.segments, inner), ...end] }
+    const side: Segment = { text: ' '.repeat(margin) }
+    if (row.wide === true) return { key: row.key, segments: [side, ...clip(row.segments, outer)] }
+    const bg = row.mark === true ? 'selected' : row.stripe === true ? 'stripe' : undefined
+    const on = bg === undefined ? {} : { bg: bg as Tone }
+    const lead: Segment[] = [{ text: row.mark === true ? '▎' : ' ', color: ACCENT, ...on }, { text: ' '.repeat(reach - 1), ...on }]
+    // A lit or striped row's ground reaches the margin, unless a panel stands beside it.
+    const end: Segment[] = bg !== undefined && row.bleed !== true ? [{ text: ' '.repeat(reach), ...on }] : []
+    return { key: row.key, ...(row.mark === true ? { mark: true as const } : {}), segments: [side, ...lead, ...clip(row.segments, row.bleed === true ? inner + reach : inner), ...end] }
   }
   const isCompact = height < COMPACT_BELOW
-  const head: Row[] = isCompact
-    ? [titleRow(data, inner), tabRow(view, inner)]
-    : [titleRow(data, inner), blank('gap-title'), tabRow(view, inner), { key: 'tabs-rule', segments: [{ text: '─'.repeat(inner), dim: true }] }, blank('gap-tabs')]
-  const room = Math.max(3, height - head.length - 1 - (isCompact ? 0 : 1))
+  // A very short room gives up the blank rows round the tabs and the keys last of all.
+  const isApart = height >= APART_FROM
+  const gap = (key: string): Row[] => (isApart ? [blank(key)] : [])
+  const head: Row[] = [titleRow(data, outer), ...gap('gap-title'), tabRow(view, outer), ...gap('gap-tabs')]
+  const room = Math.max(3, height - head.length - 1 - (isApart ? 1 : 0))
   let body: Body = { rows: [dimText('loading', 'Reading this session…')], targets: [] }
   let at = 0
   if (data !== null) {
-    body = bodyOf(data, view, inner, room, clock, isCompact)
+    body = bodyOf(data, view, inner, room, clock, isCompact, isRoomy)
     // Past the last row the marker can stand on: it stays there, and the steps beyond move the window.
     at = Math.min(view.marker, Math.max(0, body.targets.length - 1))
-    if (at !== view.marker) body = bodyOf(data, { ...view, marker: at }, inner, room, clock, isCompact)
+    if (at !== view.marker) body = bodyOf(data, { ...view, marker: at }, inner, room, clock, isCompact, isRoomy)
   }
-  // A page longer than its room gives up its spare rows first, and nothing else.
-  const all = isCompact ? without(body.rows, 'space') : body.rows.length > room ? without(body.rows, 'air') : body.rows
+  const all = isRoomy ? body.rows : isApart ? tight(body.rows) : dense(body.rows)
   const hasTargets = body.targets.length > 0
   const overflow = Math.max(0, all.length - room)
   // A marker left past the end of a page that now fits is simply on its last row.
@@ -1061,7 +1022,7 @@ export function paneLayout(data: PaneData | null, view: PaneView, columns: numbe
   const open = beyond === 0 ? (body.targets[at] ?? undefined) : undefined
   const rows = [...head, ...all.slice(start, start + room)].map(pad)
   for (let i = rows.length; i < height - 1; i++) rows.push(blank(`fill-${i}`))
-  rows.push(pad(keysRow(view, open, inner, start, Math.max(0, all.length - start - room))))
+  rows.push(pad(keysRow(view, open, outer, start, Math.max(0, all.length - start - room))))
   return { rows, count, open }
 }
 

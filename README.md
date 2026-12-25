@@ -23,7 +23,10 @@
 
 Timestamps shows how long you waited for a reply and which commands took the most time. The Claude Code panel separates time spent waiting from time away between prompts. In Claude Code it also measures how long Claude waited for you to answer approvals, questions and plans, and which commands keep asking.
 
-<img src="assets/pane.webp" alt="Waiting time in both directions, slow calls and the longest turns" width="760">
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="assets/pane-light.webp">
+  <img src="assets/pane.webp" alt="Waiting time in both directions, slow calls and the longest turns" width="760">
+</picture>
 
 ## Install
 

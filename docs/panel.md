@@ -8,7 +8,7 @@ a build that loads hooks modules. In Codex, use the [reports](reports.md).
 1. Press **Ctrl+X**, then **Tab** to focus the panel. On **Overview**, compare
    the time you waited for replies with the time you spent away.
 2. Use `j` and `k` to select a long turn. Press `o` to inspect it in **Turns**.
-3. Look for a call marked `▲`. In the example below, `sleep` took seven seconds.
+3. Look for a call marked `▲`. In the example below, `sleep` took eight seconds.
    Its usual time was set to three seconds for this demonstration, so even
    a call shorter than a minute stands out.
 4. Press `3` for **Commands** to compare earlier runs. A single slow run and
@@ -26,7 +26,7 @@ a build that loads hooks modules. In Codex, use the [reports](reports.md).
 
 A call is listed when it took five seconds or more, or was stopped at its
 limit. It is marked `▲` when it ran one and a half times its usual time or
-more, `■` when it was stopped at its limit and `✗` when it failed. A chain of
+more or was stopped at its limit, and `✕` when it failed. A chain of
 commands has no single name, so it is listed as several commands, and an MCP tool
 goes by its own name, without its server's. "The rest" is a turn's time less its
 listed calls, so it includes thinking, writing, shorter calls and any time a
@@ -53,8 +53,7 @@ given on a line of its own.
 ## Waiting on you
 
 On **Overview**, `Claude waited` is the time prompts of the main conversation
-were open during your turns. It is on the last of the cards at the top, which
-stand in one row or, in a narrower pane, in several. The `Waiting on you` block repeats it and lists questions, plans and
+were open during your turns. It is on the last of the four tiles at the top. The `Waiting on you` block repeats it and lists questions, plans and
 approvals, with what was denied (refused by you) or not measured, and the five commands or tools
 with the most approval time. These rows are plain sums and can add up to more
 than the figure above them. The block appears once something was asked, and a
@@ -85,14 +84,18 @@ that tab. The pane is read again when a turn ends, and every few seconds while
 one runs. It is drawn on the terminal's own background, and in a narrow
 terminal the list and its detail stack instead of sitting side by side.
 
+In Claude Code's `dark` and `light` themes the pane has the colours the
+AraneaDev panes share. In any other theme, and in a terminal with fewer
+colours, it uses the colours of the theme itself.
+
 In the fullscreen layout the pane is docked beside the conversation. In the
 classic layout Claude Code seats it above the prompt, in the few rows that are
-free there, and the pane takes its compact form: the title and the tabs with
-nothing between them, no blank rows, the headline figures on one line, and the
-parts of the time bar side by side with their share alone.
+free there. A pane with less than 60 columns or 32 rows is set tighter, without the
+blank rows under its titles. Below 26 rows the figures stand on one line and
+the parts of the time bar side by side with their share alone, and below 16
+the last blank rows go too.
 Either way the pane is exactly as tall as its room, with the keys on its last
-row. A page a little longer than the room first gives up the extra space above its
-headings. One that is still longer is shown through a window that `j` and `k`
+row. A page longer than its room is shown through a window that `j` and `k`
 move: first through the rows the marker can stand on, then on to the end of
 the page, and the keys row says how many rows are out of sight above and
 below.

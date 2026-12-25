@@ -301,5 +301,7 @@ jobs:
         run: npm install -g @anthropic-ai/claude-code@2.1.296
       - name: Validate the plugin
         run: claude plugin validate .
+      - name: Check that the UI kit is an unchanged copy
+        run: node scripts/check-ui-kit.mjs hooks/mod/kit
       - name: Test the hooks module
         run: claude plugin test .
