@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <title>Timestamps · 時</title>
+  <rect width="64" height="64" rx="8" fill="#08090b"/>
+  <path d="M5 12H20V51H5ZM5 31H20M28 15H53M40 5V26M23 26H60M24 37H60M48 27V57H39M29 42L37 51" fill="none" stroke="#3bff9e" stroke-width="4" stroke-linejoin="miter"/>
+  <circle cx="56" cy="8" r="3" fill="#957aff"/>
+</svg>

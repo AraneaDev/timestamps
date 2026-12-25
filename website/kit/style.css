@@ -1,4 +1,4 @@
-/* Aranea documentation theme. Keep each site self-contained. */
+/* The look of every AraneaDev documentation site. A site adds its own rules in site.css. */
 :root {
     --kn-mono:
         ui-monospace, "Cascadia Mono", "DejaVu Sans Mono", Menlo, Consolas,
@@ -307,7 +307,7 @@
     margin: 20px 0 8px;
     border: 1px solid var(--vp-c-border);
     border-radius: 6px;
-
+    cursor: zoom-in;
 }
 
 .vp-doc img:focus-visible {
@@ -320,6 +320,56 @@
 .dark .vp-doc img[src*="#gh-light-mode-only"],
 html:not(.dark) .vp-doc img[src*="#gh-dark-mode-only"] {
     display: none;
+}
+
+html:has(.shot-viewer[open]) {
+    overflow: hidden;
+}
+.shot-viewer {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    padding: 64px 12px 12px;
+    background: #08090bf5;
+    color: #edf3f6;
+    text-align: center;
+    overscroll-behavior: contain;
+}
+.shot-viewer a {
+    text-decoration: underline;
+}
+.shot-viewer button:focus-visible {
+    outline: 2px solid #3bff9e;
+}
+.shot-close {
+    position: fixed;
+    z-index: 1;
+    top: 8px;
+    right: 16px;
+    min-height: 44px;
+    padding: 0 16px;
+    border: 1px solid #33424b;
+    border-radius: 4px;
+    background: #08090b;
+    font: 14px var(--kn-mono);
+}
+.shot-zoom {
+    cursor: zoom-in;
+}
+.shot-zoom img {
+    max-width: calc(100vw - 48px);
+    max-height: calc(100dvh - 90px);
+}
+.shot-zoom[aria-pressed="true"] {
+    cursor: zoom-out;
+}
+.shot-zoom[aria-pressed="true"] img {
+    max-width: none;
+    max-height: none;
 }
 
 /* ---- The front page ---- */
@@ -482,33 +532,6 @@ html:not(.dark) .vp-doc img[src*="#gh-dark-mode-only"] {
 .VPHome .vp-doc h2 {
     margin-top: 42px;
 }
-@media (min-width: 768px) {
-    .VPHome .VPHero .main {
-        width: 68%;
-    }
-    .VPHome .VPHero .container::after {
-        content: "";
-        position: absolute;
-        width: 24%;
-        aspect-ratio: 1;
-        right: 3%;
-        top: 50%;
-        transform: translateY(-50%);
-        background:
-            var(--project-mark) center / 68% no-repeat,
-            linear-gradient(var(--kn-accent), var(--kn-accent)) left top / 18%
-                2px no-repeat,
-            linear-gradient(var(--kn-violet), var(--kn-violet)) right bottom /
-                18% 2px no-repeat,
-            linear-gradient(#edf3f609 1px, transparent 1px) center / 12.5% 12.5%,
-            linear-gradient(90deg, #edf3f609 1px, transparent 1px) center /
-                12.5% 12.5%,
-            var(--kn-chrome);
-        border: 1px solid var(--kn-edge);
-        border-radius: 6px;
-        box-shadow: 0 16px 48px #08090b14;
-    }
-}
 @media (max-width: 959px) {
     .VPNavBar .title {
         font-size: 13px;
@@ -548,9 +571,6 @@ html:not(.dark) .vp-doc img[src*="#gh-dark-mode-only"] {
     }
 }
 
-:root {
-    --project-mark: url("/mark.svg");
-}
 @media (min-width: 768px) and (max-width: 1100px) {
     .VPNavBar .VPNavBarMenuLink,
     .VPNavBar .VPNavBarMenuGroup .button {
@@ -574,53 +594,131 @@ html:not(.dark) .vp-doc img[src*="#gh-dark-mode-only"] {
     color: var(--vp-c-brand-1);
 }
 
-.vp-doc img[role="button"] { cursor: zoom-in; }
-html:has(.shot-viewer[open]) {
+/* Pictures side by side, each with a title and a line of text. */
+.kn-tiles {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 20px;
+    margin: 24px 0 8px;
+}
+
+.kn-tile {
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--vp-c-border);
+    border-radius: 8px;
+    background: var(--vp-c-bg-alt);
     overflow: hidden;
 }
-.shot-viewer {
-    position: fixed;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    max-width: none;
-    max-height: none;
+
+.dark .kn-tile {
+    background: #0b0d10;
+    box-shadow: 0 8px 28px #00000030;
+}
+
+.vp-doc h3.kn-tile-title {
     margin: 0;
-    padding: 64px 12px 12px;
-    background: #08090bf5;
-    color: #edf3f6;
-    text-align: center;
-    overscroll-behavior: contain;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 16px 0;
+    font-family: var(--kn-mono);
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--vp-c-text-1);
+    white-space: normal;
 }
-.shot-viewer a {
-    text-decoration: underline;
+
+.kn-tile-title .glyph {
+    color: var(--kn-frame-accent);
+    font-weight: 400;
 }
-.shot-viewer button:focus-visible {
-    outline: 2px solid #3bff9e;
+
+.kn-tile-title::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    background: var(--vp-c-border);
 }
-.shot-close {
-    position: fixed;
-    z-index: 1;
-    top: 8px;
-    right: 16px;
-    min-height: 44px;
-    padding: 0 16px;
-    border: 1px solid #33424b;
-    border-radius: 4px;
-    background: #08090b;
-    font: 14px var(--kn-mono);
+
+.vp-doc .kn-tile img {
+    width: 100%;
+    height: auto;
+    margin: 12px 0 0;
+    border: 0;
+    border-top: 1px solid var(--vp-c-divider);
+    border-bottom: 1px solid var(--vp-c-divider);
+    border-radius: 0;
+    object-fit: cover;
+    object-position: right top;
 }
-.shot-zoom {
-    cursor: zoom-in;
+
+.vp-doc .kn-tile.kn-tile-web img {
+    object-position: left top;
 }
-.shot-zoom img {
-    max-width: calc(100vw - 48px);
-    max-height: calc(100dvh - 90px);
+
+.kn-tile p {
+    margin: 12px 16px 4px;
+    font-size: 15px;
+    line-height: 1.6;
 }
-.shot-zoom[aria-pressed="true"] {
-    cursor: zoom-out;
+
+.vp-doc .kn-tile .kn-more {
+    margin: auto 16px 14px;
+    font-family: var(--kn-mono);
+    font-size: 13px;
 }
-.shot-zoom[aria-pressed="true"] img {
-    max-width: none;
-    max-height: none;
+
+.vp-doc h3.kn-tile-title::before { content: none; }
+@media (max-width: 640px) {
+    .kn-tiles { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Art that exists for both appearances. */
+.dark .on-light,
+html:not(.dark) .on-dark { display: none; }
+
+/* The mark in its web beside the title of the home page. */
+.VPHome .VPHero .hero-art { position: static; transform: none; width: 100%; max-width: none; max-height: none; }
+.VPHome .VPHero .image-bg { display: none; }
+.VPHome .VPHero .image-container { transform: none; }
+@media (max-width: 767px) {
+    .VPHome .VPHero .image { margin: -40px auto 0; }
+    .VPHome .VPHero .image-container { width: 260px; height: 228px; }
+}
+@media (min-width: 768px) {
+    .VPHome .VPHero .container { display: flex; flex-direction: row; align-items: center; text-align: left; }
+    .VPHome .VPHero .main { order: 1; width: 60%; max-width: none; flex: none; }
+    .VPHome .VPHero .heading { align-items: flex-start; }
+    .VPHome .VPHero .tagline, .VPHome .VPHero .text { margin-inline: 0; }
+    .VPHome .VPHero .actions { justify-content: flex-start; }
+    .VPHome .VPHero .image { order: 2; flex: none; width: 40%; margin: 0; }
+    .VPHome .VPHero .image-container { width: 100%; height: auto; }
+}
+
+/* Take the page along as Markdown. */
+.take-along { display: flex; justify-content: flex-end; gap: 14px; margin: 0 0 12px; font: 12px/1.6 var(--kn-mono); color: var(--vp-c-text-2); }
+.take-along :is(a, button) { font: inherit; color: inherit; text-decoration: underline; text-decoration-color: var(--vp-c-border); text-underline-offset: 3px; }
+.take-along :is(a, button):hover { color: var(--vp-c-brand-1); text-decoration-color: currentColor; }
+@media (pointer: coarse) {
+    .take-along :is(a, button) { min-height: 44px; display: inline-flex; align-items: center; }
+}
+
+/* The other tools. */
+.other-tools { margin-top: 48px; padding-top: 20px; border-top: 1px solid var(--vp-c-divider); font: 13px/1.6 var(--kn-mono); }
+.other-tools h2 { font: inherit; color: var(--vp-c-text-2); }
+.other-tools ul { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 6px; padding: 0; list-style: none; }
+.other-tools a { color: var(--vp-c-text-1); }
+.other-tools a:hover { color: var(--vp-c-brand-1); text-decoration: underline; text-underline-offset: 3px; }
+.Layout > .other-tools { box-sizing: border-box; width: 100%; max-width: 1200px; margin: 24px auto 0; padding: 20px 24px 32px; }
+@media (pointer: coarse) {
+    .other-tools a { display: inline-flex; min-height: 44px; align-items: center; }
+}
+
+/* The page that does not exist. */
+.lost { padding: 32px 24px 96px; text-align: center; }
+.lost .lost-art { width: min(960px, 100%); margin: 0 auto 16px; mask-image: radial-gradient(closest-side, #000 50%, transparent); }
+.lost .on-light, .lost .on-dark { margin-inline: auto; }
+.lost h1 { font: 700 24px/1.3 var(--kn-mono); }
+.lost p { margin-top: 10px; color: var(--vp-c-text-2); }
+.lost a { color: var(--vp-c-brand-1); text-decoration: underline; text-underline-offset: 3px; }

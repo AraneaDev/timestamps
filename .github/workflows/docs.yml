@@ -16,19 +16,21 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+          # The date below each page comes from its last commit.
+          fetch-depth: 0
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
           cache: npm
-          cache-dependency-path: docs/package-lock.json
+          cache-dependency-path: website/package-lock.json
       - run: npm ci
-        working-directory: docs
+        working-directory: website
       - run: npm run build
-        working-directory: docs
+        working-directory: website
       - uses: actions/upload-pages-artifact@v5
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         with:
-          path: docs/.vitepress/dist
+          path: website/.vitepress/dist
 
   deploy:
     needs: build
