@@ -1,25 +1,20 @@
+<!-- aranea-top:start -->
 <div align="center">
 
-# Timestamps
+<h1><picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/public/banner-light.svg">
+  <img src="docs/public/banner.svg" alt="Timestamps: Find the command that kept you waiting." width="100%">
+</picture></h1>
 
-<img src="docs/public/mark.svg" width="56" alt="">
+[Install](#install) · [Documentation](https://timestamps.aranea.dev) · [Tool page](https://aranea.dev/tools/timestamps)
 
-**Find the command that kept you waiting.**
-
-[Install](#install) · [Documentation](https://timestamps.aranea.dev/) · [Tool page](https://aranea.dev/tools/timestamps)
-
-[![Release](https://img.shields.io/github/v/release/AraneaDev/timestamps?label=release)](https://github.com/AraneaDev/timestamps/releases)
-[![Tool page](https://img.shields.io/badge/tool%20page-aranea.dev-0b7285)](https://aranea.dev/tools/timestamps)
-[![CI](https://github.com/AraneaDev/timestamps/actions/workflows/ci.yml/badge.svg)](https://github.com/AraneaDev/timestamps/actions/workflows/ci.yml)
-[![Tests](https://img.shields.io/badge/tests-2020%20passing-2b8a3e)](tests/run.sh)
-[![License](https://img.shields.io/github/license/AraneaDev/timestamps?label=license&color=yellow)](./LICENSE)
-[![Language](https://img.shields.io/github/languages/top/AraneaDev/timestamps)](https://github.com/AraneaDev/timestamps)
-[![Last commit](https://img.shields.io/github/last-commit/AraneaDev/timestamps?label=last%20commit)](https://github.com/AraneaDev/timestamps/commits/main)
-[![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Windows-364fc7)](https://timestamps.aranea.dev/troubleshooting.html#platform-notes)
-[![Conventional Commits](https://img.shields.io/badge/commits-conventional-fe5196?logo=conventionalcommits&logoColor=white)](https://www.conventionalcommits.org/)
-[![Status](https://img.shields.io/badge/status-released-2b8a3e)](#install)
+[![Release](https://img.shields.io/github/v/release/AraneaDev/timestamps?label=release&labelColor=191d26&color=00744a)](https://github.com/AraneaDev/timestamps/releases)
+[![CI](https://img.shields.io/github/actions/workflow/status/AraneaDev/timestamps/ci.yml?branch=main&label=CI&labelColor=191d26)](https://github.com/AraneaDev/timestamps/actions/workflows/ci.yml)
+[![Tested on Linux, macOS, Windows](https://img.shields.io/badge/tested%20on-Linux%20%7C%20macOS%20%7C%20Windows-5b3fe0?labelColor=191d26)](https://github.com/AraneaDev/timestamps/actions/workflows/ci.yml)
+[![License](https://img.shields.io/github/license/AraneaDev/timestamps?label=license&labelColor=191d26&color=5b3fe0)](LICENSE)
 
 </div>
+<!-- aranea-top:end -->
 
 Timestamps shows how long you waited for a reply and which commands took the most time. The Claude Code panel separates time spent waiting from time away between prompts. In Claude Code it also measures how long Claude waited for you to answer approvals, questions and plans, and which commands keep asking.
 
@@ -62,4 +57,12 @@ In Claude Code, press Ctrl+X then Tab to select the panel. Choose a turn with `j
 
 [Panel guide](https://timestamps.aranea.dev/panel.html) · [Reports](https://timestamps.aranea.dev/reports.html)
 
-[License](LICENSE) · [Changelog](CHANGELOG.md)
+<!-- aranea-end:start -->
+
+---
+
+[Documentation](https://timestamps.aranea.dev) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [License](LICENSE)
+
+See the other [Aranea tools](https://aranea.dev/tools).
+
+<!-- aranea-end:end -->

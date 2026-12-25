@@ -1,4 +1,12 @@
+/* global document, Element, HTMLImageElement, MutationObserver, setTimeout, fetch, navigator, location */
+import { h, ref } from "vue";
+import { useData, withBase } from "vitepress";
 import DefaultTheme from "vitepress/theme-without-fonts";
+import site from "./site.json";
+import heroDark from "./hero.svg?url";
+import heroLight from "./hero-light.svg?url";
+import lostDark from "./lost.svg?url";
+import lostLight from "./lost-light.svg?url";
 const THEME_COLOR = { dark: "#08090b", light: "#fbfcfd" };
 import "./style.css";
 
@@ -132,12 +140,74 @@ function followAppearance() {
     sync();
 }
 
+/** An image in both appearances. The style sheet shows the one that fits. */
+const art = (name, alt, dark, light) => [
+    h("img", { class: name + " on-dark", src: dark, alt }),
+    h("img", { class: name + " on-light", src: light, alt }),
+];
+
+/** Takes the page along as Markdown, for a note or for an agent. */
+const Markdown = {
+    setup() {
+        const { page } = useData();
+        const state = ref("");
+        const copy = async (address) => {
+            try {
+                const response = await fetch(address);
+                if (!response.ok) throw new Error(response.statusText);
+                await navigator.clipboard.writeText(await response.text());
+                state.value = "Copied";
+                setTimeout(() => (state.value = ""), 2000);
+            } catch {
+                // Without access to the clipboard the text itself is the next best thing.
+                location.assign(address);
+            }
+        };
+        return () => {
+            const address = withBase("/" + page.value.filePath);
+            return h("p", { class: "take-along" }, [
+                h("button", { type: "button", onClick: () => copy(address) }, state.value || "Copy as Markdown"),
+                h("a", { href: address, target: "_self" }, "View"),
+                h("span", { role: "status", class: "visually-hidden" }, state.value),
+            ]);
+        };
+    },
+};
+
+/** The other tools, below every page. */
+const others = () =>
+    h("nav", { class: "other-tools", "aria-label": "Other Aranea tools" }, [
+        h("h2", "Other Aranea tools"),
+        h("ul", site.others.map(({ name, promise, page }) => h("li", [h("a", { href: page, title: promise }, name)]))),
+    ]);
+
+const Lost = () =>
+    h("div", { class: "lost" }, [
+        ...art("lost-art", "404: a web with torn threads", lostDark, lostLight),
+        h("h1", "This thread leads nowhere"),
+        h("p", "The page has moved, or it was never here."),
+        h("p", [h("a", { href: withBase("/") }, "Start page"), " · ", h("a", { href: withBase("/all-pages") }, "All pages")]),
+    ]);
+
+const Layout = {
+    setup() {
+        const { frontmatter } = useData();
+        return () =>
+            h(DefaultTheme.Layout, null, {
+                "home-hero-image": () => art("hero-art", "", heroDark, heroLight),
+                "doc-before": () => h(Markdown),
+                "doc-after": others,
+                "layout-bottom": () => (frontmatter.value.layout === "home" ? others() : null),
+                "not-found": Lost,
+            });
+    },
+};
+
 export default {
     extends: DefaultTheme,
+    Layout,
     enhanceApp({ router }) {
-        if (typeof document === "undefined") {
-            return;
-        }
+        if (typeof document === "undefined") return;
         listen();
         followAppearance();
         const previous = router.onAfterRouteChange;

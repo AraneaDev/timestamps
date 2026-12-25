@@ -2,7 +2,7 @@
 # Guard against the README drifting away from the code.
 #
 # Three ways it goes stale, all of them silent: a setting gets added and never
-# documented, the assertion count in the README stops matching the suite, and an
+# documented, the assertion count in CONTRIBUTING stops matching the suite, and an
 # image gets renamed out from under a link. Each is cheap to check and annoying
 # to notice by hand.
 set -uo pipefail
@@ -536,8 +536,6 @@ cp_re='(^|[^A-Za-z0-9_/.-])(hooks/scripts|tools|tests|assets|commands|docs|\.git
 cp_missing=""
 while read -r path; do
   [ -n "$path" ] || continue
-  # The Pages workflow points at generated output, absent on a clean checkout.
-  [ "$path" = docs/.vitepress/dist ] && continue
   [ -e "$path" ] || cp_missing="$cp_missing $path"
 done < <(
   { grep -rhoE "$cp_re" \
@@ -752,22 +750,6 @@ if [ -n "$cx_bad" ]; then
   status=1
 else
   note "the Codex manifest is the only one Codex reads, and the marketplace lists it"
-fi
-
-echo "test count badge"
-# The badge states a number, so it can drift the same way the code comment can.
-badge_count="$(sed -n 's/.*badge\/tests-\([0-9]*\)%20passing.*/\1/p' README.md | head -1)"
-if [ -z "$badge_count" ]; then
-  note "no test-count badge found"
-elif [ "$failed" != "0" ]; then
-  # Already reported above. Comparing a badge against a count depressed by a
-  # failure would name the badge as the problem twice over.
-  note "not compared: the suite is failing"
-elif [ "$badge_count" != "$actual" ]; then
-  note "the badge says $badge_count tests, the suite reports $actual"
-  status=1
-else
-  note "the badge and the suite agree on $actual tests"
 fi
 
 echo "linked images"
