@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.1](https://github.com/AraneaDev/timestamps/compare/v1.2.0...v1.2.1) (2026-12-25)
+
+
+### Fixes
+
+* line up the times in the session report and name the flags column ([#150](https://github.com/AraneaDev/timestamps/issues/150)) ([6ed1a81](https://github.com/AraneaDev/timestamps/commit/6ed1a814cc4075452d72c5c0be27fb1d5f479117))
+
 ## [1.2.0](https://github.com/AraneaDev/timestamps/compare/v1.1.2...v1.2.0) (2026-12-25)
 
 
