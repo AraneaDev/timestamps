@@ -6533,18 +6533,18 @@ if command -v jq >/dev/null 2>&1; then
   fresh 'TZ=UTC'
   printf '{"session_id":"live"}' | bash "$SCRIPTS/user-prompt-submit.sh" >/dev/null
   out="$(CLAUDE_CODE_SESSION_ID=live bash "$SCRIPTS/setup.sh" --session 2>&1)"
-  contains "session: counts the turns" "turns           1" "$out"
-  contains "session: names the open turn" "current turn    running" "$out"
-  contains "session: says tool timing is off" "tool timing     off" "$out"
+  contains "session: counts the turns" "turns             1" "$out"
+  contains "session: names the open turn" "current turn      running" "$out"
+  contains "session: says tool timing is off" "tool timing       off" "$out"
   printf '{"session_id":"live"}' | bash "$SCRIPTS/stop.sh" >/dev/null
-  contains "session: a finished turn is not open" "current turn    none open" \
+  contains "session: a finished turn is not open" "current turn      none open" \
     "$(CLAUDE_CODE_SESSION_ID=live bash "$SCRIPTS/setup.sh" --session 2>&1)"
 
   fresh 'TOOL_TIMING=on'
   printf '{"session_id":"live"}' | bash "$SCRIPTS/user-prompt-submit.sh" >/dev/null
   printf '{"session_id":"live","tool_name":"Bash","hook_event_name":"PostToolUse","duration_ms":2000}' \
     | bash "$SCRIPTS/post-tool-use.sh" >/dev/null
-  contains "session: lists the slowest tools when timing is on" "slowest tools   Bash 2.0s (1 call)" \
+  contains "session: lists the slowest tools when timing is on" "slowest tools     Bash 2.0s (1 call)" \
     "$(CLAUDE_CODE_SESSION_ID=live bash "$SCRIPTS/setup.sh" --session 2>&1)"
 
   # The report runs from wherever Claude's Bash tool happens to be, so what the
@@ -6552,13 +6552,13 @@ if command -v jq >/dev/null 2>&1; then
   fresh 'TZ=UTC'
   printf '{"session_id":"live"}' | bash "$SCRIPTS/user-prompt-submit.sh" >/dev/null
   printf 'TOOL_TIMING=on\n' > "$CLAUDE_TIMESTAMP_CONFIG"
-  contains "session: the session's staged settings win over the config" "tool timing     off" \
+  contains "session: the session's staged settings win over the config" "tool timing       off" \
     "$(CLAUDE_CODE_SESSION_ID=live bash "$SCRIPTS/setup.sh" --session 2>&1)"
 
   # A turn file read while ct_turn_open is still writing it can be empty, which
   # reads as 0. That is not a turn running since 1970.
   : > "$(ct_state_file live)"
-  contains "session: an unreadable turn start is reported as unknown" "current turn    unknown" \
+  contains "session: an unreadable turn start is reported as unknown" "current turn      unknown" \
     "$(CLAUDE_CODE_SESSION_ID=live bash "$SCRIPTS/setup.sh" --session 2>&1)"
 
   # --session only reports, so a setting named on the same run must be refused
@@ -6700,7 +6700,7 @@ if command -v jq >/dev/null 2>&1; then
   is "session json: turn count" "2" "$(printf '%s' "$sj" | jq '.turn_count')"
   is "session json: carries the turns" "2" "$(printf '%s' "$sj" | jq '.turns | length')"
   contains "session json: waiting agrees with the plain report" \
-    "you waited      $(ct_format_duration "$(printf '%s' "$sj" | jq '.waiting')")" "$(tr_run --session)"
+    "you waited        $(ct_format_duration "$(printf '%s' "$sj" | jq '.waiting')")" "$(tr_run --session)"
 
   # A half-written last line is an append cut short; it is skipped, not parsed.
   printf '3\t17\n4\t1\t2\t1\t-\t-\t-\t0\tsto\n' >> "$(ct_state_file tr).turnlog"
@@ -8030,19 +8030,19 @@ ROWS
   sb_wait 0 30 approval make answered 1
   sb_wait 40 60 approval make denied 1
   is "session split: the sample, in order" \
-"  turn time       1h12m
-    tools running   31m00s
-    waited on you   14m00s
-      questions      8m00s  3 asked, longest 5m10s
-      approvals      6m00s  9 asked, 1 denied, typical 12s, longest 3m40s
-        git push     4m20s  3 times
-        npm install  1m00s  2 times
-        Edit         40s    4 times
-    everything else 27m00s  model, hooks, auto-mode checks
+"  turn time         1h12m
+    tools running    31m00s
+    waited on you    14m00s
+      questions       8m00s  3 asked, longest 5m10s
+      approvals       6m00s  9 asked, 1 denied, typical 12s, longest 3m40s
+        git push      4m20s  3 times
+        npm install   1m00s  2 times
+        Edit            40s  4 times
+    everything else  27m00s  model, hooks, auto-mode checks
   subagent prompts  2 approvals, 50s" "$(sb_block)"
   out="$(sb_run)"
   contains "session split: you waited, by that name" "
-  you waited      1h12m
+  you waited        1h12m
 " "$out"
   refutes "session split: the old label is gone" grep -q '^  waiting ' <<< "$out"
 
@@ -8068,33 +8068,34 @@ ROWS
   sb_new 1000
   sb_at=0
   for sb_i in 1 2 3 4 5 6 7; do
-    sb_wait "$sb_at" "$(( sb_at + 20 - sb_i ))" approval "cmd$sb_i"
+    sb_wait "$sb_at" "$(( sb_at + 20 - sb_i ))" approval "npm run build:$sb_i"
     sb_at=$(( sb_at + 30 ))
   done
   sb_wait 500 0 approval cmd8 unmeasured
   sb_wait 600 0 plan ExitPlanMode unmeasured
   sb_wait 700 0 question AskUserQuestion unmeasured 1
+  # The names are longer than usual, which moves every time in the block.
   out="$(sb_block)"
   contains "session split: five labels, then how many more" \
-    "        cmd5         15s    1 time
+    "        npm run build:5    15s  1 time
         +2 more
 " "$out
 "
-  refutes "session split: the sixth is not named" grep -q cmd6 <<< "$out"
+  refutes "session split: the sixth is not named" grep -q build:6 <<< "$out"
   contains "session split: unmeasured approvals are counted" \
-    "approvals      1m52s  7 asked, 1 not measured, typical 16s, longest 19s" "$out"
-  contains "session split: a kind with nothing measured has no time" "      plans          -      1 not measured
+    "approvals          1m52s  7 asked, 1 not measured, typical 16s, longest 19s" "$out"
+  contains "session split: a kind with nothing measured has no time" "      plans                  -  1 not measured
 " "$out"
   contains "session split: a subagent's unmeasured prompt" "  subagent prompts  1 not measured" "$out"
   contains "session split: without tool timing the rest says so" \
-    "    everything else 14m48s  tools, model, hooks, auto-mode checks" "$out"
+    "    everything else     14m48s  tools, model, hooks, auto-mode checks" "$out"
   refutes "session split: and no tools line" grep -q 'tools running' <<< "$out"
 
   # Tool timing on, nothing timed yet: the same.
   sb_new 100 TOOL_TIMING=on
   is "session split: nothing timed and nothing asked" \
-    "  turn time       1m40s
-    everything else 1m40s   tools, model, hooks, auto-mode checks" "$(sb_block)"
+    "  turn time         1m40s
+    everything else   1m40s  tools, model, hooks, auto-mode checks" "$(sb_block)"
 
   sb_new 100
   is "session split: nothing asked and no tool timing is no block" "" "$(sb_block)"
@@ -8103,8 +8104,8 @@ ROWS
   sb_new 100
   sb_wait 10 20 approval make answered 1
   is "session split: a subagent's wait is only on its own line" \
-    "  turn time       1m40s
-    everything else 1m40s   tools, model, hooks, auto-mode checks
+    "  turn time         1m40s
+    everything else   1m40s  tools, model, hooks, auto-mode checks
   subagent prompts  1 approval, 10s" "$(sb_block)"
 
   # The staged answers win over the config, both ways.
@@ -8117,9 +8118,9 @@ ROWS
   : > "$CLAUDE_TIMESTAMP_CONFIG"
   is "session split json: wait timing off is null" "null" "$(sb_run --json | jq '.claude_waited')"
   is "session split: and waits are part of the rest" \
-    "  turn time       1m40s
-    tools running   30s
-    everything else 1m10s   waiting on you, model, hooks, auto-mode checks" "$(sb_block)"
+    "  turn time         1m40s
+    tools running       30s
+    everything else   1m10s  waiting on you, model, hooks, auto-mode checks" "$(sb_block)"
   ct_stage_flag sb waittiming on
   ct_stage_flag sb tooltiming off
   is "session split: tool timing off leaves old spans out" "null 85" \

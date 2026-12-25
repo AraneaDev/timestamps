@@ -181,6 +181,9 @@ test('turns, stacked: the list, then the marked turn with its calls in the order
   const drawn = draw(at('turns', 1), 90)
   expect(said(rowOf(drawn, 'TURNS  '))).toBe(' TURNS 3 · as they happened')
   expect(said(rowOf(drawn, '▎  #2     '))).toBe(' #2 22:16 30m00s ━ 6m07s ▲2 ✕1')
+  // The signs after the figures stand under a heading of their own.
+  const head = rowOf(drawn, 'IN CALLS')
+  expect(head.indexOf('FLAGS')).toBe(rowOf(drawn, '▎  #2     ').indexOf('▲2'))
   expect(rowOf(drawn, '#3     23:00').endsWith('running')).toBe(true)
   expect(said(rowOf(drawn, '#2 ·'))).toBe(' #2 · 22:16 → 22:46 ended normally')
   // The figures, the bar, the calls and the remainder, each a blank row apart.
@@ -246,6 +249,7 @@ test('commands: the memory, the marked command and its runs this session', () =>
   const drawn = draw(at('commands', 1), 90)
   expect(rowOf(drawn, 'COMMANDS  ').includes('4 · slowest first')).toBe(true)
   expect(said(rowOf(drawn, '▎  bash tests/run.sh  '))).toBe(' bash tests/run.sh 12 1m05s 2m16s ━ ▲2 ✕1')
+  expect(rowOf(drawn, 'USUAL').indexOf('FLAGS')).toBe(rowOf(drawn, '▎  bash tests/run.sh  ').indexOf('▲2'))
   expect(said(rowOf(drawn, '   ls  '))).toBe(' ls 4 <1s <1s ━')
   expect(rowOf(drawn, 'usually 1m05s')).toBe('  ▎  usually 1m05s    over 12 finished runs')
   expect(rowOf(drawn, 'stopped at its limit 2 times')).toBe('  ▎  ▲ stopped at its limit 2 times, last at 2m00s')
