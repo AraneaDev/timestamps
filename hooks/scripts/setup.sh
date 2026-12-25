@@ -905,7 +905,7 @@ _ct_print_split() {
     if [ "$shown" -le 5 ] && [ "${#label}" -gt "$width" ]; then width=${#label}; fi
   done <<< "$labels"
 
-  printf '  %-15s %s\n' "turn time" "$(ct_format_duration "$_CT_SPLIT_TURN")"
+  printf '  %-17s %s\n' "turn time" "$(ct_format_duration "$_CT_SPLIT_TURN")"
   [ "$_CT_SPLIT_TOOLS" = "-" ] \
     || printf '    %-*s %6s\n' "$(( width + 4 ))" "tools running" "$(ct_format_duration "$_CT_SPLIT_TOOLS")"
 
@@ -983,31 +983,31 @@ session_report() {
   echo "Timestamps session"
   echo
   if [ "$_CT_START" -gt 0 ]; then
-    echo "  started         $(ct_format_epoch "$_CT_START" "$ctxfmt") $(ct_zone)"
-    echo "  elapsed         $(ct_format_duration $(( now - _CT_START )))"
+    echo "  started           $(ct_format_epoch "$_CT_START" "$ctxfmt") $(ct_zone)"
+    echo "  elapsed           $(ct_format_duration $(( now - _CT_START )))"
   fi
-  echo "  turns           $_CT_TURNS"
-  echo "  you waited      $(ct_format_duration "$_CT_WAIT")"
-  echo "  away            $(ct_format_duration "$_CT_IDLE")"
+  echo "  turns             $_CT_TURNS"
+  echo "  you waited        $(ct_format_duration "$_CT_WAIT")"
+  echo "  away              $(ct_format_duration "$_CT_IDLE")"
   _ct_print_split "$base" "$now" "$tooltiming" "$_CT_R_WAITING"
   if [ -e "${base}.closed" ]; then
-    echo "  current turn    none open"
+    echo "  current turn      none open"
   else
     turn_start="$(ct_read_counter "$base")"
     # An empty or half-written turn file reads as 0, which would be a turn
     # "running" since 1970. ct_turn_open writes it without a lock, so a report
     # can land mid-write; say so instead of inventing a duration.
     if [ "$turn_start" -gt 0 ]; then
-      echo "  current turn    running $(ct_format_duration $(( now - turn_start ))), since $(ct_format_epoch "$turn_start" "$ctxfmt")"
+      echo "  current turn      running $(ct_format_duration $(( now - turn_start ))), since $(ct_format_epoch "$turn_start" "$ctxfmt")"
     else
-      echo "  current turn    unknown"
+      echo "  current turn      unknown"
     fi
   fi
   if [ "$tooltiming" = "on" ]; then
     tools="$(ct_slowest_tools "${base}.tools" 5)"
-    echo "  slowest tools   ${tools:-none timed yet}"
+    echo "  slowest tools     ${tools:-none timed yet}"
   else
-    echo "  tool timing     off; turn it on with /timestamps:configure to see which tools took longest"
+    echo "  tool timing       off; turn it on with /timestamps:configure to see which tools took longest"
   fi
   # Every check of the session, the fresh ones too: this is where to look
   # before saying the work is verified, with or without a commit.
@@ -1015,7 +1015,7 @@ session_report() {
   while IFS=$'\t' read -r at outcome n key; do
     ct_check_clause_var "$at" "$outcome" "$n" "$key" "$now"
     [ -n "$_CT_CHECK" ] || continue
-    printf '  %-15s %s\n' "$label" "$_CT_CHECK"
+    printf '  %-17s %s\n' "$label" "$_CT_CHECK"
     label=""
   done < <(ct_checks_rows "$base" "$PWD" | sort -t "$(printf '\t')" -k1,1nr)
   return 0
