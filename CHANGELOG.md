@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.0](https://github.com/AraneaDev/timestamps/compare/v1.1.2...v1.2.0) (2026-12-25)
+
+
+### Features
+
+* draw the pane in the AraneaDev house style ([#147](https://github.com/AraneaDev/timestamps/issues/147)) ([40adea7](https://github.com/AraneaDev/timestamps/commit/40adea74130a9c0db03e32f696e1426901148af9))
+
 ## [1.1.2](https://github.com/AraneaDev/timestamps/compare/v1.1.1...v1.1.2) (2026-12-23)
 
 
