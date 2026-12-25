@@ -54,8 +54,8 @@ SCRIPTS = ROOT / "hooks" / "scripts"
 WORK = Path(os.environ.get("TMPDIR", "/tmp")) / "claude-timestamp-shots"
 
 
-def _secure_work():
-    """Make WORK exist, be ours, and be private, or refuse to run.
+def _secure_dir(path):
+    """Make a directory with a fixed path exist, be ours, and be private, or refuse to run.
 
     The path is predictable and sits in a directory anyone can write to, and
     the shots stage a HOME, a config and a state tree underneath it. Somebody
@@ -71,30 +71,32 @@ def _secure_work():
     stat, because a symlink is the case being refused.
     """
     try:
-        st = os.lstat(WORK)
+        st = os.lstat(path)
     except FileNotFoundError:
-        WORK.parent.mkdir(parents=True, exist_ok=True)
-        WORK.mkdir(mode=0o700)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.mkdir(mode=0o700)
         return
     if stat.S_ISLNK(st.st_mode):
-        raise SystemExit(f"{WORK} is a symlink; refusing to write through it.")
+        raise SystemExit(f"{path} is a symlink; refusing to write through it.")
     if not stat.S_ISDIR(st.st_mode):
-        raise SystemExit(f"{WORK} exists and is not a directory.")
+        raise SystemExit(f"{path} exists and is not a directory.")
     if st.st_uid != os.geteuid():
-        raise SystemExit(f"{WORK} is owned by uid {st.st_uid}, not by you.")
+        raise SystemExit(f"{path} is owned by uid {st.st_uid}, not by you.")
     if st.st_mode & 0o077:
-        os.chmod(WORK, 0o700)
+        os.chmod(path, 0o700)
 
-# GitHub's dark canvas, so the images sit naturally in a README.
+# The AraneaDev house colours: the ground of a terminal, and the text colours
+# of the shared UI kit (dark, then light). Output without a colour of its own
+# gets "default".
 PALETTE = {
-    "default": "#c9d1d9", "black": "#484f58", "red": "#ff7b72",
-    "green": "#3fb950", "brown": "#d29922", "yellow": "#d29922",
-    "blue": "#58a6ff", "magenta": "#bc8cff", "cyan": "#39c5cf",
-    "white": "#b1bac4", "brightblack": "#6e7681",
+    "default": "#edf3f6", "black": "#8b96a6", "red": "#ff6b80",
+    "green": "#3bff9e", "brown": "#e5c07b", "yellow": "#e5c07b",
+    "blue": "#b8a8ff", "magenta": "#b8a8ff", "cyan": "#19e6d0",
+    "white": "#edf3f6", "brightblack": "#8b96a6",
 }
-BG = "#0d1117"
-# The pane once more in Claude Code's light theme: a white terminal, dark text.
-LIGHT = {"default": "#1f2328", "BG": "#ffffff"}
+BG = "#08090b"
+# The pane once more in Claude Code's light theme: a light terminal, dark text.
+LIGHT = {"default": "#08090b", "BG": "#fbfcfd"}
 # The pane's mark is a kanji, which DejaVu does not have.
 CJK_FONTS = ["/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
              "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
@@ -1254,11 +1256,13 @@ def shot_skill():
 
     # The Bash call in the shot prints the plugin's path in full, so the plugin
     # is loaded through a short symlink rather than wherever this checkout
-    # lives. The symlink sits in a fresh owner-private directory from mkdtemp,
-    # not at a fixed name in /tmp, which any local user could create first to
-    # block the capture; the directory is removed again however the run ends.
-    link_dir = Path(tempfile.mkdtemp(prefix="ct-", dir="/tmp"))
+    # lives. It is on screen, so its directory has a fixed, readable name
+    # instead of a random one from mkdtemp, and _secure_dir refuses one that
+    # somebody else made first. It is removed again however the run ends.
+    link_dir = Path("/tmp/ct-demo")
+    _secure_dir(link_dir)
     plugin = link_dir / "timestamps"
+    plugin.unlink(missing_ok=True)
     plugin.symlink_to(ROOT)
 
     cols, rows = 96, 60
@@ -1428,7 +1432,7 @@ if __name__ == "__main__":
     which = sys.argv[1] if len(sys.argv) > 1 else "all"
     names = list(SHOTS) if which == "all" else [which]
     # Before any shot stages a HOME, a config or a state tree under WORK.
-    _secure_work()
+    _secure_dir(WORK)
     for n in names:
         if n not in SHOTS:
             raise SystemExit(f"unknown shot: {n}. Pick from: {', '.join(SHOTS)}, all")

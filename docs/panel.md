@@ -8,7 +8,7 @@ a build that loads hooks modules. In Codex, use the [reports](reports.md).
 1. Press **Ctrl+X**, then **Tab** to focus the panel. On **Overview**, compare
    the time you waited for replies with the time you spent away.
 2. Use `j` and `k` to select a long turn. Press `o` to inspect it in **Turns**.
-3. Look for a call marked `▲`. In the example below, `sleep` took eight seconds.
+3. Look for a call marked `▲`. In the example below, `sleep` took seven seconds.
    Its usual time was set to three seconds for this demonstration, so even
    a call shorter than a minute stands out.
 4. Press `3` for **Commands** to compare earlier runs. A single slow run and
@@ -32,6 +32,9 @@ goes by its own name, without its server's. "The rest" is a turn's time less its
 listed calls, so it includes thinking, writing, shorter calls and any time a
 prompt waited on you. It is left out when calls ran side by side and add up to
 more than the turn.
+
+In the list of turns, `flags` counts those marks: `▲1` is one call that was
+slow or stopped, `✕1` one that failed.
 
 A call made by a subagent says so. Subagents run alongside the turn, so their
 calls are in no share of the bar and not in a turn's `in calls`. Their time is

@@ -540,7 +540,7 @@ function turns(data: PaneData, view: PaneView, w: number, room: number, clock: C
   const list: Row[] = [
     heading('turns', 'Turns', `${order.length} · ${view.isByTime ? 'longest first' : 'as they happened'}`, listW),
     under('turns'),
-    heads('turns-head', `${padEnd('#', 7)}${padEnd('start', 5)}${padStart('took', 10)}${' '.repeat(barW >= 4 ? barW + 4 : 0)}${padStart('in calls', 12)}`),
+    heads('turns-head', `${padEnd('#', 7)}${padEnd('start', 5)}${padStart('took', 10)}${' '.repeat(barW >= 4 ? barW + 4 : 0)}${padStart('in calls', 12)}   flags`),
   ]
   // A stacked pane gives the list about half its rows; side by side it has them all.
   const listRoom = Math.max(3, (isWide ? room : Math.floor(room / 2)) - 5)
@@ -663,7 +663,7 @@ function commands(data: PaneData, view: PaneView, w: number, room: number, clock
   const list: Row[] = [
     heading('commands', 'Commands', `${order.length} · ${view.isByTime ? 'most time this session' : 'slowest first'}`, listW),
     under('commands'),
-    heads('commands-head', `${padEnd('command', nameW)}${padStart('runs', 6)}${padStart('usual', 9)}${padStart('longest', 9)}`),
+    heads('commands-head', `${padEnd('command', nameW)}${padStart('runs', 6)}${padStart('usual', 9)}${padStart('longest', 9)}${' '.repeat(barW >= 4 ? barW + 4 : 0)}   flags`),
   ]
   const listRoom = Math.max(3, (isWide ? room : Math.floor(room / 2)) - 5)
   const marker = Math.min(view.marker, order.length - 1)
